@@ -1,0 +1,7 @@
+# Purple Team OSINT Recon Tool — dependencies
+#
+# Only one third-party package is required; everything else uses the
+# Python standard library so the tool stays easy to audit and run in
+# locked-down environments.
+
+dnspython>=2.6.0

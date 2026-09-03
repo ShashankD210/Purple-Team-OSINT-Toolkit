@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Attack Surface Dossier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1B1F1B;
+    --panel: #232821;
+    --panel-raised: #2B302A;
+    --paper: #E9E4D6;
+    --paper-dim: #B9B4A4;
+    --rule: #3C4238;
+    --sage: #7FA07C;
+    --sage-dim: #566B54;
+    --amber: #D1A054;
+    --brick: #C1553D;
+    --ok: #7A9E7E;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: "Source Serif 4", Georgia, serif;
+    min-height: 100vh;
+  }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+  .masthead {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 28px 36px 18px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .masthead h1 {
+    font-size: 26px; font-weight: 700; margin: 0; letter-spacing: 0.2px;
+  }
+  .masthead .sub {
+    color: var(--paper-dim); font-size: 13px; margin-top: 4px;
+  }
+  .masthead .target {
+    font-family: "IBM Plex Mono", monospace; font-size: 15px; color: var(--sage);
+    text-align: right;
+  }
+  .masthead .timestamp { color: var(--paper-dim); font-size: 12px; text-align: right; margin-top: 4px; }
+
+  .layout {
+    display: flex; min-height: calc(100vh - 96px);
+  }
+
+  nav.tabs {
+    width: 190px; flex-shrink: 0;
+    border-right: 1px solid var(--rule);
+    padding: 20px 0;
+  }
+  nav.tabs button {
+    display: block; width: 100%; text-align: left;
+    background: none; border: none; color: var(--paper-dim);
+    font-family: "IBM Plex Mono", monospace; font-size: 13px;
+    padding: 12px 24px; cursor: pointer;
+    border-left: 2px solid transparent;
+  }
+  nav.tabs button:hover { color: var(--paper); }
+  nav.tabs button.active {
+    color: var(--sage); border-left: 2px solid var(--sage);
+    background: var(--panel);
+  }
+
+  main { flex: 1; padding: 32px 40px; max-width: 900px; }
+
+  .empty-state {
+    max-width: 520px; margin: 60px auto; text-align: center;
+  }
+  .empty-state h2 { font-size: 20px; margin-bottom: 8px; }
+  .empty-state p { color: var(--paper-dim); font-size: 14px; line-height: 1.6; }
+  .dropzone {
+    margin-top: 28px; border: 1px dashed var(--rule); border-radius: 2px;
+    padding: 34px; cursor: pointer; transition: border-color 0.15s;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--sage); }
+  .dropzone input { display: none; }
+  .dropzone .label { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: var(--sage); }
+
+  section.pane { display: none; }
+  section.pane.active { display: block; }
+
+  h2.section-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px;
+    color: var(--paper-dim); font-family: "IBM Plex Mono", monospace;
+    margin: 0 0 18px; padding-bottom: 8px; border-bottom: 1px solid var(--rule);
+  }
+
+  .field-row {
+    display: flex; padding: 9px 0; border-bottom: 1px solid var(--rule);
+    font-size: 14px;
+  }
+  .field-row .k { width: 160px; flex-shrink: 0; color: var(--paper-dim); font-family: "IBM Plex Mono", monospace; font-size: 12px; padding-top: 2px; }
+  .field-row .v { flex: 1; word-break: break-word; }
+
+  .tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
+    font-family: "IBM Plex Mono", monospace; font-size: 12px;
+    padding: 3px 9px; background: var(--panel-raised); border-radius: 2px;
+    border: 1px solid var(--rule);
+  }
+
+  .subdomain-table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  .subdomain-table th {
+    text-align: left; font-family: "IBM Plex Mono", monospace; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.8px; color: var(--paper-dim);
+    padding: 6px 10px; border-bottom: 1px solid var(--rule);
+  }
+  .subdomain-table td {
+    padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--rule);
+    font-family: "IBM Plex Mono", monospace;
+  }
+  .subdomain-table tr:hover td { background: var(--panel-raised); }
+
+  .finding {
+    display: flex; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--rule);
+  }
+  .finding .sev {
+    width: 8px; border-radius: 2px; flex-shrink: 0;
+  }
+  .sev-high { background: var(--brick); }
+  .sev-medium { background: var(--amber); }
+  .sev-low { background: var(--sage-dim); }
+  .sev-info { background: var(--paper-dim); }
+  .finding .body .title { font-weight: 600; font-size: 15px; }
+  .finding .body .detail { color: var(--paper-dim); font-size: 13px; margin-top: 3px; }
+  .finding .sevlabel {
+    font-family: "IBM Plex Mono", monospace; font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.6px; color: var(--paper-dim); margin-left: auto; padding-top: 2px; white-space: nowrap;
+  }
+
+  .score-block {
+    display: flex; align-items: baseline; gap: 16px; margin-bottom: 22px;
+  }
+  .score-num { font-size: 48px; font-weight: 700; font-family: "IBM Plex Mono", monospace; }
+  .score-label { color: var(--paper-dim); font-size: 13px; }
+
+  .empty-note { color: var(--paper-dim); font-size: 13px; font-style: italic; }
+
+  .dork-list { list-style: none; padding: 0; margin: 0; }
+  .dork-list li {
+    font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
+    background: var(--panel-raised); border: 1px solid var(--rule);
+    padding: 9px 12px; border-radius: 2px; margin-bottom: 6px;
+  }
+
+  .breach-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+  .breach-row .status-clear { color: var(--ok); font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+  .breach-row .status-hit { color: var(--brick); font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+
+  .reload-bar { margin-top: 28px; }
+  .reload-bar button {
+    font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--paper-dim);
+    background: none; border: 1px solid var(--rule); padding: 7px 14px; cursor: pointer; border-radius: 2px;
+  }
+  .reload-bar button:hover { color: var(--paper); border-color: var(--sage); }
+</style>
+</head>
+<body>
+
+<div class="masthead">
+  <div>
+    <h1>Attack Surface Dossier</h1>
+    <div class="sub">Purple team OSINT — passive recon read-out</div>
+  </div>
+  <div>
+    <div class="target mono" id="mh-target">no report loaded</div>
+    <div class="timestamp mono" id="mh-time">—</div>
+  </div>
+</div>
+
+<div class="layout">
+  <nav class="tabs" id="tabs" style="display:none;">
+    <button data-pane="p-summary" class="active">01 · Risk Summary</button>
+    <button data-pane="p-domain">02 · Domain &amp; DNS</button>
+    <button data-pane="p-exposure">03 · Exposure</button>
+    <button data-pane="p-breach">04 · Breach Check</button>
+    <button data-pane="p-tech">05 · Tech &amp; TLS</button>
+    <button data-pane="p-cloud">06 · Cloud &amp; Repos</button>
+    <button data-pane="p-wayback">07 · Wayback</button>
+    <button data-pane="p-typosquat">08 · Typosquats</button>
+    <button data-pane="p-asn">09 · ASN / Network</button>
+    <button data-pane="p-jsfiles">10 · JS Secrets</button>
+    <button data-pane="p-shodan">11 · Shodan</button>
+    <button data-pane="p-portscan">12 · Port Scan (active)</button>
+  </nav>
+
+  <main>
+    <div class="empty-state" id="empty-state">
+      <h2>No report loaded</h2>
+      <p>Run <span class="mono">osint_recon.py full &lt;domain&gt; --authorized -o report.json</span>
+      then load that file here. Nothing is uploaded anywhere — it's read locally in your browser.</p>
+      <div class="dropzone" id="dropzone">
+        <div class="label">CLICK OR DROP report.json</div>
+        <input type="file" id="file-input" accept="application/json" />
+      </div>
+    </div>
+
+    <section class="pane" id="p-summary">
+      <h2 class="section-title">Risk Summary</h2>
+      <div class="score-block">
+        <div class="score-num mono" id="score-num">0</div>
+        <div class="score-label">composite exposure score<br/>(0 = clean, 100 = high exposure)</div>
+      </div>
+      <div id="findings-list"></div>
+    </section>
+
+    <section class="pane" id="p-domain">
+      <h2 class="section-title">WHOIS</h2>
+      <div id="whois-fields"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">DNS Records</h2>
+      <div id="dns-fields"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">Subdomains (Certificate Transparency)</h2>
+      <div id="subdomain-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-exposure">
+      <h2 class="section-title">Mail Authentication Posture</h2>
+      <div id="spf-dmarc"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">Emails Found in Certificate Metadata</h2>
+      <div id="cert-emails"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">Suggested Manual OSINT Queries</h2>
+      <p class="empty-note">Run these yourself in a browser / LinkedIn search — this tool does not automate scraping of social platforms.</p>
+      <ul class="dork-list" id="dork-list"></ul>
+    </section>
+
+    <section class="pane" id="p-breach">
+      <h2 class="section-title">HaveIBeenPwned Results</h2>
+      <div id="breach-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-tech">
+      <h2 class="section-title">HTTP Response &amp; Server Banners</h2>
+      <div id="tech-fields"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">Missing Security Headers</h2>
+      <div id="tech-missing"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">TLS Certificate</h2>
+      <div id="tls-fields"></div>
+    </section>
+
+    <section class="pane" id="p-cloud">
+      <h2 class="section-title">Cloud Storage Bucket Exposure</h2>
+      <div id="bucket-wrap"></div>
+
+      <h2 class="section-title" style="margin-top:32px;">GitHub Public Code Search</h2>
+      <p class="empty-note">File locations only — review manually before assuming a confirmed leak.</p>
+      <div id="repo-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-wayback">
+      <h2 class="section-title">Wayback Machine — Sensitive-Looking Archived Paths</h2>
+      <div id="wayback-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-typosquat">
+      <h2 class="section-title">Registered Lookalike / Typosquat Domains</h2>
+      <div id="typosquat-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-asn">
+      <h2 class="section-title">Network Ownership (ASN) for Resolved IPs</h2>
+      <div id="asn-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-jsfiles">
+      <h2 class="section-title">Hardcoded Secret Patterns in Linked JS Files</h2>
+      <p class="empty-note">Matches are redacted — verify manually before rotating any credential.</p>
+      <div id="jsfiles-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-shodan">
+      <h2 class="section-title">Shodan — Open Ports &amp; Service Banners</h2>
+      <div id="shodan-wrap"></div>
+    </section>
+
+    <section class="pane" id="p-portscan">
+      <h2 class="section-title">Active TCP-connect Port / Service Scan</h2>
+      <p class="empty-note" id="portscan-note" style="display:none;"></p>
+      <div id="portscan-summary"></div>
+      <div id="portscan-wrap"></div>
+    </section>
+
+    <div class="reload-bar" id="reload-bar" style="display:none;">
+      <button id="load-another">Load a different report</button>
+    </div>
+  </main>
+</div>
+
+<script>window.__EMBEDDED_REPORT__ = {
+  "target": "example.com",
+  "target_kind": "domain",
+  "generated_at": "2026-09-03T11:43:46.983640+00:00",
+  "domain": {
+    "whois": {
+      "available": true,
+      "raw_fields": {
+        "domain name": "EXAMPLE.COM",
+        "registry domain id": "2336799_DOMAIN_COM-VRSN",
+        "registrar whois server": "whois.iana.org",
+        "registrar url": "http://res-dom.iana.org",
+        "updated date": "2026-08-14T08:01:43Z",
+        "creation date": "1995-08-14T04:00:00Z",
+        "registry expiry date": "2027-08-13T04:00:00Z",
+        "registrar": "RESERVED-Internet Assigned Numbers Authority",
+        "registrar iana id": "376",
+        "domain status": "clientDeleteProhibited https://icann.org/epp#clientDeleteProhibited",
+        "name server": "ELLIOTT.NS.CLOUDFLARE.COM",
+        "dnssec": "signedDelegation",
+        "dnssec ds data": "2371 13 2 C988EC423E3880EB8DD8A46FE06CA230EE23F35B578D64E78B29C3E1C83D245A",
+        "url of the icann whois inaccuracy complaint form": "https://www.icann.org/wicf/",
+        ">>> last update of whois database": "2026-09-03T11:43:27Z <<<",
+        "for more information on whois status codes, please visit https": "//icann.org/epp",
+        "notice": "The expiration date displayed in this record is the date the",
+        "terms of use": "You are not authorized to access or query our Whois",
+        "by the following terms of use": "You agree that you may use this Data only",
+        "to": "(1) allow, enable, or otherwise support the transmission of mass",
+        "% for more information on iana, visit http": "//www.iana.org",
+        "domain": "EXAMPLE.COM",
+        "organisation": "Internet Assigned Numbers Authority",
+        "created": "1992-01-01",
+        "source": "IANA"
+      }
+    },
+    "dns": {
+      "A": [
+        "104.20.23.154",
+        "172.66.147.243"
+      ],
+      "AAAA": [
+        "2606:4700:10::ac42:93f3",
+        "2606:4700:10::6814:179a"
+      ],
+      "MX": [
+        "0 ."
+      ],
+      "NS": [
+        "elliott.ns.cloudflare.com.",
+        "hera.ns.cloudflare.com."
+      ],
+      "TXT": [
+        "\"v=spf1 -all\"",
+        "\"_k2n1y4vw3qtb4skdx9e7dxt97qrmmq9\""
+      ],
+      "CNAME": []
+    },
+    "subdomains": {
+      "count": 10,
+      "subdomains": [
+        {
+          "name": "as207960 test intermediate - example.com",
+          "source": "crt.sh",
+          "issuer": "C=GB, ST=Cymru, O=AS207960 Cyfyngedig, OU=AS207960 Department of Random Numbers, CN=AS207960 Test CA",
+          "not_before": "2021-08-31T15:55:23"
+        },
+        {
+          "name": "dev.example.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=Symantec Corporation, OU=Symantec Trust Network, CN=Symantec Class 3 Secure Server CA - G4",
+          "not_before": "2016-07-14T00:00:00"
+        },
+        {
+          "name": "example.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3",
+          "not_before": "2026-07-29T22:10:08"
+        },
+        {
+          "name": "m.example.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=\"thawte, Inc.\", CN=thawte SSL CA - G2",
+          "not_before": "2016-07-14T00:00:00"
+        },
+        {
+          "name": "m.testexample.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=\"thawte, Inc.\", CN=thawte SSL CA - G2",
+          "not_before": "2016-07-14T00:00:00"
+        },
+        {
+          "name": "products.example.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=Symantec Corporation, OU=Symantec Trust Network, CN=Symantec Class 3 Secure Server CA - G4",
+          "not_before": "2016-07-14T00:00:00"
+        },
+        {
+          "name": "subjectname@example.com",
+          "source": "crt.sh",
+          "issuer": "emailAddress=pki_admin@sungard.com, O=SunGard Availability Services, CN=SAS Public CA v1",
+          "not_before": "2010-09-02T16:37:43"
+        },
+        {
+          "name": "support.example.com",
+          "source": "crt.sh",
+          "issuer": "C=US, O=Symantec Corporation, OU=Symantec Trust Network, CN=Symantec Class 3 Secure Server CA - G4",
+          "not_before": "2016-07-14T00:00:00"
+        },
+        {
+          "name": "user@example.com",
+          "source": "crt.sh",
+          "issuer": "Issuer Not Found",
+          "not_before": "2023-01-27T01:21:18"
+        },
+        {
+          "name": "www.example.com",
+          "source": "crt.sh",
+          "issuer": "C=GB, O=Sectigo Limited, CN=Sectigo Public Server Authentication CA OV R36",
+          "not_before": "2025-12-02T00:00:00"
+        }
+      ]
+    }
+  },
+  "exposure": {
+    "spf": {
+      "present": true,
+      "record": "\"v=spf1 -all\"",
+      "issues": []
+    },
+    "dmarc": {
+      "present": true,
+      "record": "v=DMARC1;p=reject;sp=reject;adkim=s;aspf=s",
+      "policy": "reject",
+      "issues": []
+    },
+    "cert_leaked_emails": [
+      "pki_admin@sungard.com"
+    ],
+    "manual_dork_suggestions": [
+      "site:example.com filetype:pdf (\"confidential\" OR \"internal use only\")",
+      "site:linkedin.com/in \"example\"  (run manually inside LinkedIn search, not scraped)",
+      "\"example.com\" site:pastebin.com",
+      "\"example.com\" site:github.com filename:.env OR filename:config",
+      "intitle:\"index of\" \"example.com\""
+    ]
+  },
+  "breach": {
+    "note": "Set HIBP_API_KEY to enable this module (https://haveibeenpwned.com/API/Key). Skipped.",
+    "results": {}
+  },
+  "buckets": {
+    "checked": 84,
+    "findings": [
+      {
+        "provider": "s3",
+        "name": "example",
+        "url": "https://example.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example",
+        "url": "https://storage.googleapis.com/example",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-backup",
+        "url": "https://example-backup.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-backup",
+        "url": "https://storage.googleapis.com/example-backup",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-backups",
+        "url": "https://storage.googleapis.com/example-backups",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-corp",
+        "url": "https://example-corp.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-corp-assets",
+        "url": "https://example-corp-assets.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-data",
+        "url": "https://example-data.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-data",
+        "url": "https://storage.googleapis.com/example-data",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-dev",
+        "url": "https://storage.googleapis.com/example-dev",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-files",
+        "url": "https://example-files.s3.amazonaws.com",
+        "status": 200,
+        "publicly_listable": true
+      },
+      {
+        "provider": "gcs",
+        "name": "example-files",
+        "url": "https://storage.googleapis.com/example-files",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-logs",
+        "url": "https://example-logs.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-logs",
+        "url": "https://storage.googleapis.com/example-logs",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-media",
+        "url": "https://example-media.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-media",
+        "url": "https://storage.googleapis.com/example-media",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "gcs",
+        "name": "example-private",
+        "url": "https://storage.googleapis.com/example-private",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-staging",
+        "url": "https://example-staging.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-static",
+        "url": "https://example-static.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      },
+      {
+        "provider": "s3",
+        "name": "example-uploads",
+        "url": "https://example-uploads.s3.amazonaws.com",
+        "status": 403,
+        "publicly_listable": false
+      }
+    ]
+  },
+  "repos": {
+    "hits": [
+      {
+        "query": "\"example.com\" password",
+        "error": "HTTP 401"
+      },
+      {
+        "query": "\"example.com\" api_key",
+        "error": "HTTP 401"
+      },
+      {
+        "query": "\"example.com\" secret",
+        "error": "HTTP 401"
+      },
+      {
+        "query": "\"example.com\" filename:.env",
+        "error": "HTTP 401"
+      }
+    ],
+    "note": "Hits show file locations only \u2014 review manually, never auto-extracted secret values."
+  },
+  "wayback": {
+    "error": "The read operation timed out",
+    "total_archived_urls": 0,
+    "interesting": []
+  },
+  "typosquat": {
+    "checked": 54,
+    "registered": [
+      {
+        "domain": "e-xample.com",
+        "resolved_ips": [
+          "104.21.9.2",
+          "172.67.130.200",
+          "64:ff9b::6815:902",
+          "64:ff9b::ac43:82c8"
+        ]
+      },
+      {
+        "domain": "eample.com",
+        "resolved_ips": [
+          "13.248.169.48",
+          "76.223.54.146"
+        ]
+      },
+      {
+        "domain": "eaxmple.com",
+        "resolved_ips": [
+          "157.7.236.66",
+          "2001:e42:102:1101:202:181:103:212",
+          "202.181.103.212",
+          "2400:8500:1301:814:157:7:236:66"
+        ]
+      },
+      {
+        "domain": "ecample.com",
+        "resolved_ips": [
+          "104.21.83.125",
+          "172.67.175.216",
+          "2606:4700:3035::6815:537d",
+          "2606:4700:3037::ac43:afd8"
+        ]
+      },
+      {
+        "domain": "edample.com",
+        "resolved_ips": [
+          "104.21.96.96",
+          "172.67.176.143",
+          "2606:4700:3035::ac43:b08f",
+          "2606:4700:3037::6815:6060"
+        ]
+      },
+      {
+        "domain": "eexample.com",
+        "resolved_ips": [
+          "64:ff9b::6026:f036",
+          "96.38.240.54"
+        ]
+      },
+      {
+        "domain": "esample.com",
+        "resolved_ips": [
+          "104.21.56.168",
+          "172.67.153.222",
+          "64:ff9b::6815:38a8",
+          "64:ff9b::ac43:99de"
+        ]
+      },
+      {
+        "domain": "ex-ample.com",
+        "resolved_ips": [
+          "104.21.32.188",
+          "172.67.154.24",
+          "64:ff9b::6815:20bc",
+          "64:ff9b::ac43:9a18"
+        ]
+      },
+      {
+        "domain": "examle.com",
+        "resolved_ips": [
+          "212.92.104.115",
+          "64:ff9b::d45c:6873"
+        ]
+      },
+      {
+        "domain": "examlpe.com",
+        "resolved_ips": [
+          "13.223.25.84",
+          "2600:1f18:4ae:c605:dd5d:b838:5816:d7fb",
+          "2600:1f18:4ae:c606:78d4:4260:db4e:aeee",
+          "54.243.117.197"
+        ]
+      },
+      {
+        "domain": "exammple.com",
+        "resolved_ips": [
+          "13.223.25.84",
+          "2600:1f18:4ae:c605:dd5d:b838:5816:d7fb",
+          "2600:1f18:4ae:c606:78d4:4260:db4e:aeee",
+          "54.243.117.197"
+        ]
+      },
+      {
+        "domain": "examole.com",
+        "resolved_ips": [
+          "172.238.172.116",
+          "172.239.194.117",
+          "172.239.194.227",
+          "64:ff9b::acee:ac74",
+          "64:ff9b::acef:c275",
+          "64:ff9b::acef:c2e3"
+        ]
+      },
+      {
+        "domain": "examp-le.com",
+        "resolved_ips": [
+          "172.234.27.224",
+          "172.237.159.210",
+          "172.239.193.217",
+          "64:ff9b::acea:1be0",
+          "64:ff9b::aced:9fd2",
+          "64:ff9b::acef:c1d9"
+        ]
+      },
+      {
+        "domain": "exampe.com",
+        "resolved_ips": [
+          "172.238.172.116",
+          "172.239.194.117",
+          "172.239.194.227",
+          "64:ff9b::acee:ac74",
+          "64:ff9b::acef:c275",
+          "64:ff9b::acef:c2e3"
+        ]
+      },
+      {
+        "domain": "exampel.com",
+        "resolved_ips": [
+          "192.64.151.235",
+          "64:ff9b::c040:97eb"
+        ]
+      },
+      {
+        "domain": "exampl.com",
+        "resolved_ips": [
+          "199.191.50.184"
+        ]
+      },
+      {
+        "domain": "exampld.com",
+        "resolved_ips": [
+          "207.207.210.23",
+          "207.207.210.36",
+          "207.207.210.50",
+          "64:ff9b::cfcf:d217",
+          "64:ff9b::cfcf:d224",
+          "64:ff9b::cfcf:d232"
+        ]
+      },
+      {
+        "domain": "examplee.com",
+        "resolved_ips": [
+          "162.248.211.18",
+          "64:ff9b::a2f8:d312"
+        ]
+      },
+      {
+        "domain": "examplle.com",
+        "resolved_ips": [
+          "104.21.25.153",
+          "172.67.134.87",
+          "2606:4700:3031::6815:1999",
+          "2606:4700:3037::ac43:8657"
+        ]
+      },
+      {
+        "domain": "examplr.com",
+        "resolved_ips": [
+          "103.224.182.244",
+          "64:ff9b::67e0:b6f4"
+        ]
+      },
+      {
+        "domain": "examplw.com",
+        "resolved_ips": [
+          "103.224.182.244",
+          "64:ff9b::67e0:b6f4"
+        ]
+      },
+      {
+        "domain": "exampple.com",
+        "resolved_ips": [
+          "15.197.148.33",
+          "3.33.130.190",
+          "64:ff9b::321:82be",
+          "64:ff9b::fc5:9421"
+        ]
+      },
+      {
+        "domain": "exanple.com",
+        "resolved_ips": [
+          "104.21.1.52",
+          "172.67.128.140",
+          "2606:4700:3030::6815:134",
+          "2606:4700:3032::ac43:808c"
+        ]
+      },
+      {
+        "domain": "exaple.com",
+        "resolved_ips": [
+          "104.247.81.99",
+          "64:ff9b::68f7:5163"
+        ]
+      },
+      {
+        "domain": "exapmle.com",
+        "resolved_ips": [
+          "103.224.182.243",
+          "64:ff9b::67e0:b6f3"
+        ]
+      },
+      {
+        "domain": "exmaple.com",
+        "resolved_ips": [
+          "104.18.74.230",
+          "104.18.75.230",
+          "2606:4700::6812:4ae6",
+          "2606:4700::6812:4be6"
+        ]
+      },
+      {
+        "domain": "exmple.com",
+        "resolved_ips": [
+          "64:ff9b::43d2:e983",
+          "67.210.233.131"
+        ]
+      },
+      {
+        "domain": "exsmple.com",
+        "resolved_ips": [
+          "13.223.25.84",
+          "54.243.117.197",
+          "64:ff9b::36f3:75c5",
+          "64:ff9b::ddf:1954"
+        ]
+      },
+      {
+        "domain": "exxample.com",
+        "resolved_ips": [
+          "104.21.10.82",
+          "172.67.144.240",
+          "2606:4700:3033::ac43:90f0",
+          "2606:4700:3037::6815:a52"
+        ]
+      },
+      {
+        "domain": "ezample.com",
+        "resolved_ips": [
+          "13.223.25.84",
+          "2600:1f18:4ae:c605:dd5d:b838:5816:d7fb",
+          "2600:1f18:4ae:c606:78d4:4260:db4e:aeee",
+          "54.243.117.197"
+        ]
+      },
+      {
+        "domain": "rxample.com",
+        "resolved_ips": [
+          "103.75.249.18",
+          "64:ff9b::674b:f912"
+        ]
+      },
+      {
+        "domain": "wxample.com",
+        "resolved_ips": [
+          "172.238.172.116",
+          "172.239.194.117",
+          "172.239.194.227",
+          "64:ff9b::acee:ac74",
+          "64:ff9b::acef:c275",
+          "64:ff9b::acef:c2e3"
+        ]
+      },
+      {
+        "domain": "xample.com",
+        "resolved_ips": [
+          "23.227.38.65",
+          "64:ff9b::17e3:2641"
+        ]
+      },
+      {
+        "domain": "example.net",
+        "resolved_ips": [
+          "104.20.21.8",
+          "172.66.175.59",
+          "2606:4700:10::6814:1508",
+          "2606:4700:10::ac42:af3b"
+        ]
+      },
+      {
+        "domain": "example.org",
+        "resolved_ips": [
+          "104.20.26.136",
+          "172.66.157.237",
+          "2606:4700:10::6814:1a88",
+          "2606:4700:10::ac42:9ded"
+        ]
+      },
+      {
+        "domain": "example.co",
+        "resolved_ips": [
+          "104.21.39.76",
+          "172.67.143.199",
+          "2606:4700:3035::6815:274c",
+          "2606:4700:3036::ac43:8fc7"
+        ]
+      }
+    ]
+  },
+  "jsfiles": {
+    "reachable": true,
+    "files_scanned": 0,
+    "findings": []
+  },
+  "techstack": {
+    "reachable": true,
+    "scheme_used": "https",
+    "banners": {
+      "server": "cloudflare"
+    },
+    "missing_security_headers": [
+      "strict-transport-security",
+      "content-security-policy",
+      "x-frame-options",
+      "x-content-type-options",
+      "referrer-policy",
+      "permissions-policy"
+    ],
+    "headers": {
+      "date": "Thu, 03 Sep 2026 11:45:51 GMT",
+      "content-type": "text/html",
+      "transfer-encoding": "chunked",
+      "connection": "close",
+      "server": "cloudflare",
+      "last-modified": "Wed, 02 Sep 2026 22:14:26 GMT",
+      "allow": "GET, HEAD",
+      "accept-ranges": "bytes",
+      "age": "10122",
+      "cf-cache-status": "HIT",
+      "cf-ray": "a35482b7cb74b1e7-BOM"
+    }
+  },
+  "tls": {
+    "available": true,
+    "subject": "commonName=example.com",
+    "issuer": "countryName=US, organizationName=SSL Corporation, commonName=Cloudflare TLS Issuing ECC CA 3",
+    "not_after": "Oct 27 22:17:21 2026 GMT",
+    "days_until_expiry": 54,
+    "subject_alt_names": [
+      "example.com",
+      "*.example.com"
+    ],
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "protocol": "TLSv1.3",
+    "issues": []
+  },
+  "asn": {
+    "results": {
+      "104.20.23.154": {
+        "error": "<urlopen error [Errno -2] Name or service not known>"
+      },
+      "172.66.147.243": {
+        "error": "<urlopen error [Errno -2] Name or service not known>"
+      }
+    }
+  },
+  "risk_summary": {
+    "score": 55,
+    "findings": [
+      {
+        "severity": "low",
+        "title": "Email addresses found in certificate metadata",
+        "detail": "1 address(es) found"
+      },
+      {
+        "severity": "low",
+        "title": "Missing security headers",
+        "detail": "Not set: strict-transport-security, content-security-policy, x-frame-options, x-content-type-options, referrer-policy, permissions-policy"
+      },
+      {
+        "severity": "high",
+        "title": "Publicly listable cloud storage bucket(s)",
+        "detail": "s3:example-files"
+      },
+      {
+        "severity": "medium",
+        "title": "Registered lookalike/typosquat domain(s) found",
+        "detail": "e-xample.com, eample.com, eaxmple.com, ecample.com, edample.com, eexample.com, esample.com, ex-ample.com, examle.com, examlpe.com (+26 more)"
+      }
+    ]
+  }
+};</script>
+
+<script>
+let report = null;
+
+const el = (id) => document.getElementById(id);
+
+function showTabs() {
+  el('empty-state').style.display = 'none';
+  el('tabs').style.display = 'block';
+  el('reload-bar').style.display = 'block';
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  el('p-summary').classList.add('active');
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+  document.querySelector('nav.tabs button[data-pane="p-summary"]').classList.add('active');
+}
+
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    el(btn.dataset.pane).classList.add('active');
+  });
+});
+
+function fieldRow(k, v) {
+  return `<div class="field-row"><div class="k">${k}</div><div class="v mono">${v ?? '—'}</div></div>`;
+}
+
+function renderReport(data) {
+  report = data;
+  el('mh-target').textContent = data.target || 'unknown target';
+  el('mh-time').textContent = data.generated_at ? new Date(data.generated_at).toLocaleString() : '';
+
+  // --- risk summary ---
+  const rs = data.risk_summary || { score: 0, findings: [] };
+  el('score-num').textContent = rs.score ?? 0;
+  const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
+  const findings = [...(rs.findings || [])].sort((a, b) => (sevOrder[a.severity] ?? 9) - (sevOrder[b.severity] ?? 9));
+  el('findings-list').innerHTML = findings.length
+    ? findings.map(f => `
+        <div class="finding">
+          <div class="sev sev-${f.severity}"></div>
+          <div class="body">
+            <div class="title">${f.title}</div>
+            <div class="detail">${f.detail}</div>
+          </div>
+          <div class="sevlabel">${f.severity}</div>
+        </div>`).join('')
+    : '<p class="empty-note">No findings recorded in this report.</p>';
+
+  // --- domain / whois ---
+  const whois = data.domain?.whois || {};
+  if (whois.available && whois.raw_fields) {
+    const keys = ['domain name', 'registrar', 'creation date', 'registry expiry date', 'name server'];
+    el('whois-fields').innerHTML = keys
+      .filter(k => whois.raw_fields[k])
+      .map(k => fieldRow(k, whois.raw_fields[k]))
+      .join('') || '<p class="empty-note">No standard WHOIS fields parsed.</p>';
+  } else {
+    el('whois-fields').innerHTML = `<p class="empty-note">${whois.note || 'WHOIS not available.'}</p>`;
+  }
+
+  // --- dns ---
+  const dns = data.domain?.dns || {};
+  const dnsRows = ['A', 'AAAA', 'MX', 'NS', 'TXT', 'CNAME']
+    .filter(t => (dns[t] || []).length)
+    .map(t => `<div class="field-row"><div class="k">${t}</div><div class="v"><div class="tag-list">${dns[t].map(v => `<span class="tag">${v}</span>`).join('')}</div></div></div>`)
+    .join('');
+  el('dns-fields').innerHTML = dnsRows || '<p class="empty-note">No DNS records resolved.</p>';
+
+  // --- subdomains ---
+  const subData = data.domain?.subdomains || {};
+  const subs = subData.subdomains || [];
+  if (subData.error) {
+    el('subdomain-wrap').innerHTML = `<p class="empty-note">Lookup error: ${subData.error}</p>`;
+  } else if (subs.length) {
+    el('subdomain-wrap').innerHTML = `
+      <table class="subdomain-table">
+        <thead><tr><th>Hostname</th><th>Cert issuer</th><th>First seen</th></tr></thead>
+        <tbody>
+          ${subs.slice(0, 200).map(s => `<tr><td>${s.name}</td><td>${s.issuer || '—'}</td><td>${s.not_before || '—'}</td></tr>`).join('')}
+        </tbody>
+      </table>
+      ${subs.length > 200 ? `<p class="empty-note">Showing first 200 of ${subs.length} results.</p>` : ''}
+    `;
+  } else {
+    el('subdomain-wrap').innerHTML = '<p class="empty-note">No subdomains found in certificate transparency logs.</p>';
+  }
+
+  // --- exposure: spf/dmarc ---
+  const exp = data.exposure || {};
+  const spf = exp.spf || {};
+  const dmarc = exp.dmarc || {};
+  el('spf-dmarc').innerHTML = `
+    ${fieldRow('SPF present', spf.present ? 'yes' : 'no')}
+    ${spf.record ? fieldRow('SPF record', spf.record) : ''}
+    ${(spf.issues || []).map(i => fieldRow('SPF issue', i)).join('')}
+    ${fieldRow('DMARC present', dmarc.present ? 'yes' : 'no')}
+    ${dmarc.record ? fieldRow('DMARC record', dmarc.record) : ''}
+    ${(dmarc.issues || []).map(i => fieldRow('DMARC issue', i)).join('')}
+  `;
+
+  // --- cert emails ---
+  const certEmails = exp.cert_leaked_emails || [];
+  el('cert-emails').innerHTML = certEmails.length
+    ? `<div class="tag-list">${certEmails.map(e => `<span class="tag">${e}</span>`).join('')}</div>`
+    : '<p class="empty-note">None found.</p>';
+
+  // --- dorks ---
+  const dorks = exp.manual_dork_suggestions || [];
+  el('dork-list').innerHTML = dorks.map(d => `<li>${d}</li>`).join('');
+
+  // --- breach ---
+  const breach = data.breach || {};
+  if (breach.note && !breach.results) {
+    el('breach-wrap').innerHTML = `<p class="empty-note">${breach.note}</p>`;
+  } else {
+    const results = breach.results || {};
+    const entries = Object.entries(results);
+    if (!entries.length) {
+      el('breach-wrap').innerHTML = `<p class="empty-note">${breach.note || 'No email addresses were checked.'}</p>`;
+    } else {
+      el('breach-wrap').innerHTML = entries.map(([email, r]) => {
+        if (r.error) return `<div class="breach-row"><span class="mono">${email}</span><span class="status-hit">error: ${r.error}</span></div>`;
+        if (r.breached) return `<div class="breach-row"><span class="mono">${email}</span><span class="status-hit">${r.breaches.length} breach(es): ${r.breaches.join(', ')}</span></div>`;
+        return `<div class="breach-row"><span class="mono">${email}</span><span class="status-clear">clear</span></div>`;
+      }).join('');
+    }
+  }
+
+  // --- techstack ---
+  const tech = data.techstack || {};
+  if (!tech.reachable) {
+    el('tech-fields').innerHTML = `<p class="empty-note">${tech.note || 'Not reachable over HTTP(S).'}</p>`;
+    el('tech-missing').innerHTML = '';
+  } else {
+    const banners = tech.banners || {};
+    el('tech-fields').innerHTML = Object.keys(banners).length
+      ? Object.entries(banners).map(([k, v]) => fieldRow(k, v)).join('')
+      : '<p class="empty-note">No identifying server banners returned.</p>';
+    const missing = tech.missing_security_headers || [];
+    el('tech-missing').innerHTML = missing.length
+      ? `<div class="tag-list">${missing.map(h => `<span class="tag">${h}</span>`).join('')}</div>`
+      : '<p class="empty-note">All checked security headers are present.</p>';
+  }
+
+  // --- tls ---
+  const tls = data.tls || {};
+  if (!tls.available) {
+    el('tls-fields').innerHTML = `<p class="empty-note">${tls.note || 'TLS certificate not retrieved.'}</p>`;
+  } else {
+    el('tls-fields').innerHTML = `
+      ${fieldRow('Subject', tls.subject)}
+      ${fieldRow('Issuer', tls.issuer)}
+      ${fieldRow('Expires', tls.not_after)}
+      ${fieldRow('Days until expiry', tls.days_until_expiry)}
+      ${fieldRow('Protocol', tls.protocol)}
+      ${fieldRow('Cipher suite', tls.cipher_suite)}
+      ${(tls.subject_alt_names || []).length ? `<div class="field-row"><div class="k">SANs</div><div class="v"><div class="tag-list">${tls.subject_alt_names.map(s => `<span class="tag">${s}</span>`).join('')}</div></div></div>` : ''}
+      ${(tls.issues || []).map(i => fieldRow('Issue', i)).join('')}
+    `;
+  }
+
+  // --- buckets ---
+  const bucketData = data.buckets || {};
+  const bucketFindings = bucketData.findings || [];
+  el('bucket-wrap').innerHTML = bucketFindings.length
+    ? `<table class="subdomain-table">
+        <thead><tr><th>Provider</th><th>Name</th><th>Status</th><th>Publicly listable</th></tr></thead>
+        <tbody>
+          ${bucketFindings.map(b => `<tr><td>${b.provider}</td><td>${b.name}</td><td>${b.status}</td><td>${b.publicly_listable ? '<span class="status-hit">YES</span>' : 'no'}</td></tr>`).join('')}
+        </tbody>
+      </table>`
+    : '<p class="empty-note">No candidate bucket names resolved to an existing bucket.</p>';
+
+  // --- repos ---
+  const repoHits = (data.repos || {}).hits || [];
+  const realHits = repoHits.filter(h => h.repo);
+  el('repo-wrap').innerHTML = realHits.length
+    ? `<table class="subdomain-table">
+        <thead><tr><th>Repo</th><th>Path</th><th>Query</th></tr></thead>
+        <tbody>
+          ${realHits.map(h => `<tr><td>${h.repo}</td><td>${h.path}</td><td>${h.query}</td></tr>`).join('')}
+        </tbody>
+      </table>`
+    : '<p class="empty-note">No matching public repository files found (or search was rate-limited — set GITHUB_TOKEN).</p>';
+
+  // --- wayback ---
+  const wayback = data.wayback || {};
+  const interesting = wayback.interesting || [];
+  el('wayback-wrap').innerHTML = wayback.error
+    ? `<p class="empty-note">Lookup error: ${wayback.error}</p>`
+    : interesting.length
+      ? `<p class="empty-note">${wayback.total_archived_urls} total archived URLs — ${interesting.length} match sensitive-path patterns.</p>
+         <table class="subdomain-table">
+           <thead><tr><th>URL</th><th>Archived</th></tr></thead>
+           <tbody>${interesting.map(w => `<tr><td>${w.url}</td><td>${w.timestamp || '—'}</td></tr>`).join('')}</tbody>
+         </table>`
+      : `<p class="empty-note">${wayback.total_archived_urls ?? 0} archived URLs found, none matching sensitive-path patterns.</p>`;
+
+  // --- typosquat ---
+  const typo = data.typosquat || {};
+  const registered = typo.registered || [];
+  el('typosquat-wrap').innerHTML = registered.length
+    ? `<p class="empty-note">${typo.checked} lookalike domains checked — ${registered.length} are registered.</p>
+       <table class="subdomain-table">
+         <thead><tr><th>Domain</th><th>Resolved IP(s)</th></tr></thead>
+         <tbody>${registered.map(t => `<tr><td>${t.domain}</td><td>${(t.resolved_ips || []).join(', ')}</td></tr>`).join('')}</tbody>
+       </table>`
+    : `<p class="empty-note">${typo.checked ?? 0} lookalike domains checked, none currently registered.</p>`;
+
+  // --- asn ---
+  const asn = data.asn || {};
+  const asnEntries = Object.entries(asn.results || {});
+  el('asn-wrap').innerHTML = asnEntries.length
+    ? asnEntries.map(([ip, r]) => {
+        if (r.error) return `<div class="breach-row"><span class="mono">${ip}</span><span class="status-hit">${r.error}</span></div>`;
+        const prefixes = r.prefixes || [];
+        return `
+          <div class="field-row">
+            <div class="k mono">${ip}</div>
+            <div class="v">${prefixes.map(p => `${p.prefix} — AS${p.asn} ${p.name || ''} (${p.country || '?'})`).join('<br/>') || '—'}</div>
+          </div>`;
+      }).join('')
+    : '<p class="empty-note">No IPs checked.</p>';
+
+  // --- jsfiles ---
+  const jsData = data.jsfiles || {};
+  if (!jsData.reachable) {
+    el('jsfiles-wrap').innerHTML = `<p class="empty-note">${jsData.note || 'Homepage not reachable.'}</p>`;
+  } else {
+    const findings = jsData.findings || [];
+    el('jsfiles-wrap').innerHTML = findings.length
+      ? findings.map(f => `
+          <div class="field-row">
+            <div class="k mono" style="width:auto;flex:1;">${f.file}</div>
+          </div>
+          <div class="tag-list" style="margin:6px 0 14px;">
+            ${f.hits.map(h => `<span class="tag">${h.type}: ${h.redacted_match}</span>`).join('')}
+          </div>`).join('')
+      : `<p class="empty-note">${jsData.files_scanned ?? 0} JS file(s) scanned, no secret patterns matched.</p>`;
+  }
+
+  // --- shodan ---
+  const shodan = data.shodan || {};
+  if (shodan.note && !Object.keys(shodan.results || {}).length) {
+    el('shodan-wrap').innerHTML = `<p class="empty-note">${shodan.note}</p>`;
+  } else {
+    const entries = Object.entries(shodan.results || {});
+    el('shodan-wrap').innerHTML = entries.length
+      ? entries.map(([ip, r]) => {
+          if (r.error) return `<div class="breach-row"><span class="mono">${ip}</span><span class="status-hit">${r.error}</span></div>`;
+          const vulnTag = (r.vulns || []).length ? `<span class="status-hit">${r.vulns.length} CVE(s)</span>` : '<span class="status-clear">no CVEs flagged</span>';
+          return `
+            <div class="field-row">
+              <div class="k mono">${ip}</div>
+              <div class="v">
+                ports: ${(r.ports || []).join(', ') || '—'} &nbsp;·&nbsp; ${vulnTag}
+              </div>
+            </div>`;
+        }).join('')
+      : '<p class="empty-note">No IPs checked.</p>';
+  }
+
+  // --- portscan ---
+  const ps = data.portscan;
+  const psWrap = el('portscan-wrap');
+  const psSummary = el('portscan-summary');
+  const psNote = el('portscan-note');
+  if (!ps) {
+    psSummary.innerHTML = '<p class="empty-note">No active portscan was run for this report. Pass <span class="mono">--with-portscan</span> to <span class="mono">full</span>, or run the <span class="mono">portscan</span> subcommand against an IP target.</p>';
+    psWrap.innerHTML = '';
+    psNote.style.display = 'none';
+  } else {
+    psNote.textContent = 'Active TCP-connect only. No payload, no auth attempts. Run only against systems you have permission to probe.';
+    psNote.style.display = 'block';
+    const openPorts = ps.open_ports || [];
+    psSummary.innerHTML = `
+      <div class="field-row"><div class="k">Target</div><div class="v mono">${ps.target || data.target || '—'}</div></div>
+      ${fieldRow('Ports probed', ps.ports_probed ?? '—')}
+      ${fieldRow('Open ports', ps.open_count ?? openPorts.length)}
+      ${fieldRow('High-risk open', ps.risky_open_count ?? openPorts.filter(o => o.risky).length)}
+    `;
+    psWrap.innerHTML = openPorts.length
+      ? `<table class="subdomain-table">
+          <thead><tr><th>Port</th><th>Likely service</th><th>Risk</th><th>Banner / HTTP response (truncated)</th></tr></thead>
+          <tbody>
+            ${openPorts.map(o => `
+              <tr>
+                <td class="mono">${o.port}</td>
+                <td>${o.service_hint || 'unknown'}</td>
+                <td>${o.risky ? '<span class="status-hit">high</span>' : '<span class="status-clear">normal</span>'}</td>
+                <td class="mono" style="max-width:600px;word-break:break-all;white-space:pre-wrap;">${o.banner ? escapeHtml(o.banner) : '—'}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`
+      : '<p class="empty-note">No open ports responded on the probed set.</p>';
+  }
+
+  // --- skipped modules banner (when target is an IP literal) ---
+  if (Array.isArray(data._skipped_modules) && data._skipped_modules.length) {
+    const banner = document.createElement('div');
+    banner.className = 'empty-note';
+    banner.style.marginBottom = '16px';
+    banner.textContent = 'Target is an IP literal — the following domain-only modules were skipped: ' + data._skipped_modules.join(', ');
+    const summaryPane = el('p-summary');
+    summaryPane.insertBefore(banner, summaryPane.firstChild);
+  }
+
+  showTabs();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>'"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\'':'&#39;','"':'&quot;'})[c]);
+}
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      renderReport(data);
+    } catch (err) {
+      alert('Could not parse this file as JSON: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+const dropzone = el('dropzone');
+const fileInput = el('file-input');
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+el('load-another').addEventListener('click', () => {
+  el('empty-state').style.display = 'block';
+  el('tabs').style.display = 'none';
+  el('reload-bar').style.display = 'none';
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  el('mh-target').textContent = 'no report loaded';
+  el('mh-time').textContent = '—';
+});
+
+// Auto-load when the tool embedded a report JSON directly in this HTML file.
+if (window.__EMBEDDED_REPORT__) {
+  try { renderReport(window.__EMBEDDED_REPORT__); }
+  catch (e) { console.error('embedded report failed to render', e); }
+}
+</script>
+
+</body>
+</html>
