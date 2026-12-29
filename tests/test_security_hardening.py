@@ -106,7 +106,7 @@ class TestDashboardHostileInput(unittest.TestCase):
                 if quote:
                     if escaped:
                         escaped = False
-                    elif char == "\\\\":
+                    elif char == "\\":
                         escaped = True
                     elif char == quote:
                         quote = None
@@ -121,7 +121,7 @@ class TestDashboardHostileInput(unittest.TestCase):
                         return source[start:index + 1]
             raise AssertionError("Unclosed function " + name)
 
-        functions = extract_function("escapeHtml") + "\\n" + extract_function("escapeReportData")
+        functions = extract_function("escapeHtml") + "\n" + extract_function("escapeReportData")
         script = functions + """
 const payload = {title: '<img src=x onerror=alert(1)>', nested: ['<script>alert(1)</script>'],
   '<svg onload=alert(2)>': 'javascript:alert(3)'};
