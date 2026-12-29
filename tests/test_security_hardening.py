@@ -48,6 +48,42 @@ class TestPublicDestinationValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             handler.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1/admin")
 
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_connection_uses_the_validated_numeric_address(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("93.184.216.34", 443))]
+        create_connection.return_value = mock.sentinel.socket
+
+        result = recon._connect_public_socket("example.com", 443, 5)
+
+        self.assertIs(result, mock.sentinel.socket)
+        create_connection.assert_called_once_with(
+            ("93.184.216.34", 443), timeout=5, source_address=None
+        )
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_rebinding_to_private_address_is_blocked_at_connect_time(self, getaddrinfo, create_connection):
+        getaddrinfo.side_effect = [
+            [(2, 1, 6, "", ("93.184.216.34", 443))],
+            [(2, 1, 6, "", ("10.1.2.3", 443))],
+        ]
+
+        recon.validate_public_url("https://attacker.example/")
+
+        with self.assertRaises(ValueError):
+            recon._connect_public_socket("attacker.example", 443, 5)
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_mixed_public_and_private_dns_answers_are_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [
+            (2, 1, 6, "", ("93.184.216.34", 443)),
+            (2, 1, 6, "", ("192.168.1.20", 443)),
+        ]
+        with self.assertRaises(ValueError):
+            recon._public_ip_addresses("mixed.example", 443)
+
 
 class TestCensysAndRiskMetadata(unittest.TestCase):
     def test_censys_is_optional_without_credentials(self):
