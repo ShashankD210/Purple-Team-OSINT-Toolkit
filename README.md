@@ -112,6 +112,18 @@ python3 osint_recon.py --authorized -o r.json full 203.0.113.10 --with-portscan
 | `censys` | `CENSYS_API_ID`, `CENSYS_API_SECRET` | both | Censys host/service metadata — opt-in via `--with-censys` |
 | `portscan` | no | **IP only** | **Active** TCP-connect probe of a curated port list — opt-in via `--with-portscan` or `portscan` subcommand |
 
+### Restricted container deployment
+
+For an optional non-root, read-only Docker runtime with per-container outbound
+filtering, see [deploy/EGRESS.md](deploy/EGRESS.md). The wrapper installs a
+Docker `DOCKER-USER` policy before running the toolkit, allowing public DNS
+and TCP 80/443 by default while blocking private/reserved IPv4 ranges and
+other outbound ports. It does not change the host-wide OUTPUT policy.
+
+The profile disables IPv6 and requires Docker's iptables `DOCKER-USER` chain.
+Active port scanning needs an explicitly expanded TCP allowlist. Review the
+deployment guide and firewall script before use.
+
 ### Outbound request safety
 
 The JavaScript discovery module validates the homepage and each linked script
