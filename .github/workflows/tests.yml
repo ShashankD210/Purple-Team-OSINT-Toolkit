@@ -2,7 +2,7 @@ name: Offline tests
 
 on:
   push:
-    branches: ["main", "hardening/**"]
+    branches: ["main", "hardening/**", "security/**", "deploy/**"]
   pull_request:
   workflow_dispatch:
 
@@ -25,5 +25,12 @@ jobs:
           python-version: "${{ matrix.python-version }}"
       - name: Compile Python modules
         run: python -m py_compile osint_recon.py
+      - name: Validate restricted container deployment
+        run: |
+          bash -n deploy/apply-docker-egress-policy.sh
+          bash -n deploy/run-hardened.sh
+          docker compose -f deploy/compose.yaml config --quiet
+      - name: Build restricted container image
+        run: docker build --tag purple-team-osint:ci .
       - name: Run offline unit tests
         run: python -m unittest discover -s tests -v
