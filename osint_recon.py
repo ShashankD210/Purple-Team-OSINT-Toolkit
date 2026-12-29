@@ -65,6 +65,7 @@ your organization's rules of engagement and local law.
 import argparse
 import base64
 import csv
+import http.client
 import ipaddress
 import json
 import logging
@@ -287,15 +288,7 @@ def validate_public_url(url):
         raise ValueError("URLs containing credentials are not allowed")
     host = parsed.hostname.rstrip(".")
     try:
-        addresses = [ipaddress.ip_address(host)]
-    except ValueError:
-        try:
-            answers = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise ValueError("Destination hostname did not resolve") from exc
-        addresses = [ipaddress.ip_address(item[4][0].split("%", 1)[0]) for item in answers]
-    if not addresses or any(not address.is_global for address in addresses):
-        raise ValueError("Destination resolves to a non-public IP address")
+        addresses = _public_ip_addresses(host, parsed.port or (443 if parsed.scheme == "https" else 80))
     return url
 
 
@@ -305,21 +298,88 @@ class PublicOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _public_ip_addresses(host, port):
+    """Resolve once for a connection and reject the entire answer set if any IP is non-public."""
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ValueError("Destination hostname did not resolve") from exc
+        addresses = list(dict.fromkeys(
+            ipaddress.ip_address(item[4][0].split("%", 1)[0]) for item in answers
+        ))
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Destination resolves to a non-public IP address")
+    return addresses
+
+
+def _connect_public_socket(host, port, timeout, source_address=None):
+    """Connect only to a validated numeric address, so the socket performs no second DNS lookup."""
+    addresses = _public_ip_addresses(host, port)
+    errors = []
+    for address in addresses:
+        try:
+            return socket.create_connection(
+                (address.compressed, port), timeout=timeout, source_address=source_address
+            )
+        except OSError as exc:
+            errors.append(exc)
+    raise OSError("Could not connect to any validated public destination") from (errors[-1] if errors else None)
+
+
+class PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTP connection that pins the TCP socket to its validated DNS answer."""
+
+    def connect(self):
+        self.sock = _connect_public_socket(
+            self.host, self.port, self.timeout, self.source_address
+        )
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection with IP pinning and normal hostname/certificate verification."""
+
+    def connect(self):
+        self.sock = _connect_public_socket(
+            self.host, self.port, self.timeout, self.source_address
+        )
+        if self._tunnel_host:
+            self._tunnel()
+        server_hostname = self._tunnel_host or self.host
+        self.sock = self._context.wrap_socket(
+            self.sock, server_hostname=server_hostname
+        )
+
+
 class PublicOnlyHTTPHandler(urllib.request.HTTPHandler):
     def http_open(self, req):
         validate_public_url(req.full_url)
-        return super().http_open(req)
+        return self.do_open(PinnedHTTPConnection, req)
 
 
 class PublicOnlyHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
         validate_public_url(req.full_url)
-        return super().https_open(req)
+        return self.do_open(
+            PinnedHTTPSConnection, req,
+            context=self._context, check_hostname=self._check_hostname
+        )
 
 
 def safe_public_urlopen(request, timeout=REQUEST_TIMEOUT, context=None):
-    """Validate destinations and every redirect; use egress controls for rebinding defense."""
-    opener = urllib.request.build_opener(PublicOnlyHTTPHandler(), PublicOnlyHTTPSHandler(context=context), PublicOnlyRedirectHandler())
+    """Fetch public HTTP(S) URLs with per-connection IP pinning and redirect validation.
+
+    Environment-configured proxies are deliberately disabled: a proxy could resolve
+    the destination independently and bypass the socket-level address pinning here.
+    """
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        PublicOnlyHTTPHandler(),
+        PublicOnlyHTTPSHandler(context=context),
+        PublicOnlyRedirectHandler(),
+    )
     return opener.open(request, timeout=timeout)
 
 
