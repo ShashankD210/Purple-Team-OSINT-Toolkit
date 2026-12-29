@@ -4,4 +4,4 @@
 # Python standard library so the tool stays easy to audit and run in
 # locked-down environments.
 
-dnspython>=2.6.0
+dnspython>=2.9.2
