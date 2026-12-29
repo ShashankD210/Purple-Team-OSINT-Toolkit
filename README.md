@@ -108,12 +108,26 @@ python3 osint_recon.py --authorized -o r.json full 203.0.113.10 --with-portscan
 | `jsfiles` | no | domain | Linked JS files scanned for hardcoded secret patterns (redacted output) |
 | `breach` | `HIBP_API_KEY` | n/a | Supplied org emails checked against HaveIBeenPwned |
 | `repos` | `GITHUB_TOKEN` (recommended) | domain | Public GitHub code referencing the domain + secret-like terms |
-| `shodan` | `SHODAN_API_KEY` | both | Open ports / CVEs on resolved IPs — opt-in via `--with-shodan` |
+| `shodan` | `SHODAN_API_KEY` | both | Open ports / CVEs on resolved IPs — opt-in via `--with-shodan` |\n| `censys` | `CENSYS_API_ID`, `CENSYS_API_SECRET` | both | Censys host/service metadata — opt-in via `--with-censys` |
 | `portscan` | no | **IP only** | **Active** TCP-connect probe of a curated port list — opt-in via `--with-portscan` or `portscan` subcommand |
+
+### Outbound request safety
+
+The JavaScript discovery module validates the homepage and each linked script
+before fetching it. It rejects non-HTTP(S) URLs, embedded credentials, and
+hostnames or IP literals resolving to loopback, private, link-local, multicast,
+or other non-global address ranges. Redirect destinations are revalidated too.
+DNS is checked immediately before each request; environments with strict
+requirements should additionally enforce outbound egress filtering or socket-
+level destination pinning to mitigate DNS-rebinding races.
+
+API calls log provider failures and HTTP 429 rate-limit responses without
+printing API credentials. Censys is optional and only queries public IPs
+resolved for the authorized target.
 
 ### Active vs. passive
 
-Twelve of the thirteen modules are **passive** — they only consume data
+Twelve of the fourteen modules are **passive** — they only consume data
 that's already published. `portscan` is the exception: it opens TCP
 connections to the target. Concretely:
 
@@ -154,7 +168,7 @@ All global flags go **before** the subcommand name:
 |---|---|
 | `--authorized` | Required. Confirms you own the target or have written authorization to assess it. |
 | `-o`, `--output PATH` | Write JSON report to this path. |
-| `--html PATH` | Also write a self-contained HTML report to this path (auto-loads in browser) and bundle a `dashboard.html` copy next to it. |
+| `--html PATH` | Also write a self-contained HTML report to this path (auto-loads in browser) and bundle a `dashboard.html` copy next to it. |\n| `--csv PATH` | Export scored findings with severity, confidence, evidence type and detail to CSV. |\n| `--sarif PATH` | Export findings in SARIF 2.1.0 for compatible security tooling. |
 
 ## Output formats
 
