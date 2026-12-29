@@ -19,7 +19,7 @@ The policy applies only to the container's source IPv4 address. It does not chan
 From the repository root, with Docker Compose v2 and sudo access:
 
 ```bash
-./deploy/run-hardened.sh --authorized -o /reports/report.json --html /reports/report.html full example.com
+bash deploy/run-hardened.sh --authorized -o /reports/report.json --html /reports/report.html full example.com
 ```
 
 The wrapper builds and starts an idle container, installs the firewall rules, and only then invokes the toolkit. It removes the rules and stops the container on exit. Reports are written to the local `reports/` directory.
