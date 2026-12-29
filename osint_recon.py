@@ -287,10 +287,10 @@ def validate_public_url(url):
     if parsed.username or parsed.password:
         raise ValueError("URLs containing credentials are not allowed")
     host = parsed.hostname.rstrip(".")
-    try:
-        addresses = _public_ip_addresses(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    _public_ip_addresses(
+        host, parsed.port or (443 if parsed.scheme == "https" else 80)
+    )
     return url
-
 
 class PublicOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
