@@ -8,6 +8,5 @@ __pycache__
 .env.*
 reports
 *.json
-*.html
 *.csv
 *.sarif
