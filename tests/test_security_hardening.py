@@ -1,0 +1,139 @@
+"""Security regression tests for outbound URL validation and dashboard rendering."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import osint_recon as recon  # noqa: E402
+
+
+class TestPublicDestinationValidation(unittest.TestCase):
+    def test_blocks_loopback_private_link_local_and_reserved_literals(self):
+        for url in (
+            "http://127.0.0.1/",
+            "http://10.0.0.8/",
+            "http://192.168.1.10/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://0.0.0.0/",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                recon.validate_public_url(url)
+
+    def test_rejects_non_http_schemes_and_credentials(self):
+        for url in ("file:///etc/passwd", "ftp://example.com/a", "https://user:pass@example.com/"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                recon.validate_public_url(url)
+
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_rejects_hostname_resolving_to_private_address(self, getaddrinfo):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.1.2.3", 443))]
+        with self.assertRaises(ValueError):
+            recon.validate_public_url("https://attacker.example/")
+
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_accepts_hostname_with_public_addresses_only(self, getaddrinfo):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("93.184.216.34", 443))]
+        self.assertEqual(recon.validate_public_url("https://example.com/"), "https://example.com/")
+
+    def test_redirect_handler_rejects_private_redirect_target(self):
+        handler = recon.PublicOnlyRedirectHandler()
+        with self.assertRaises(ValueError):
+            handler.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1/admin")
+
+
+class TestCensysAndRiskMetadata(unittest.TestCase):
+    def test_censys_is_optional_without_credentials(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            result = recon.run_censys_module(["8.8.8.8"])
+        self.assertIn("CENSYS_API_ID", result["note"])
+
+    def test_censys_skips_non_public_ip(self):
+        with mock.patch.dict(os.environ, {"CENSYS_API_ID": "id", "CENSYS_API_SECRET": "secret"}):
+            result = recon.run_censys_module(["127.0.0.1"])
+        self.assertIn("Non-public", result["results"]["127.0.0.1"]["error"])
+
+    def test_risk_findings_include_confidence_and_evidence_type(self):
+        result = recon.build_risk_summary({"buckets": {"findings": [
+            {"provider": "s3", "name": "example-backup", "publicly_listable": True}
+        ]}})
+        finding = result["findings"][0]
+        self.assertEqual(finding["confidence"], "high")
+        self.assertTrue(finding["evidence_type"])
+
+
+class TestStructuredExports(unittest.TestCase):
+    def test_csv_and_sarif_exports(self):
+        report = {"risk_summary": {"findings": [{
+            "severity": "medium", "confidence": "low", "evidence_type": "heuristic",
+            "title": "Possible exposure", "detail": "Review manually"
+        }]}}
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = os.path.join(directory, "findings.csv")
+            sarif_path = os.path.join(directory, "findings.sarif")
+            recon.write_csv_output(report, csv_path)
+            recon.write_sarif_output(report, sarif_path)
+            with open(csv_path, encoding="utf-8") as handle:
+                self.assertIn("Possible exposure", handle.read())
+            import json
+            with open(sarif_path, encoding="utf-8") as handle:
+                sarif = json.load(handle)
+            self.assertEqual(sarif["version"], "2.1.0")
+            self.assertEqual(sarif["runs"][0]["results"][0]["properties"]["confidence"], "low")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript regression tests")
+class TestDashboardHostileInput(unittest.TestCase):
+    def test_report_strings_and_object_keys_are_escaped_before_innerhtml(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as handle:
+            source = handle.read()
+
+        def extract_function(name):
+            marker = "function " + name + "("
+            start = source.index(marker)
+            brace = source.index("{", start)
+            depth, quote, escaped = 0, None, False
+            for index in range(brace, len(source)):
+                char = source[index]
+                if quote:
+                    if escaped:
+                        escaped = False
+                    elif char == "\\\\":
+                        escaped = True
+                    elif char == quote:
+                        quote = None
+                    continue
+                if char in ("'", '"', "`"):
+                    quote = char
+                elif char == "{":
+                    depth += 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source[start:index + 1]
+            raise AssertionError("Unclosed function " + name)
+
+        functions = extract_function("escapeHtml") + "\\n" + extract_function("escapeReportData")
+        script = functions + """
+const payload = {title: '<img src=x onerror=alert(1)>', nested: ['<script>alert(1)</script>'],
+  '<svg onload=alert(2)>': 'javascript:alert(3)'};
+const safe = escapeReportData(payload);
+if (safe.title.includes('<') || safe.nested[0].includes('<') ||
+    Object.keys(safe).some(key => key.includes('<')) || safe.title.includes('onerror=')) {
+  process.exit(2);
+}
+"""
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
