@@ -71,8 +71,6 @@ done
 
 iptables -w -N "$CHAIN" 2>/dev/null || true
 iptables -w -F "$CHAIN"
-iptables -w -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-
 # Deny special-use, private, loopback, link-local, multicast and documentation ranges.
 for cidr in \
   0.0.0.0/8 \
@@ -92,6 +90,8 @@ for cidr in \
   240.0.0.0/4; do
   iptables -w -A "$CHAIN" -d "$cidr" -j DROP
 done
+
+iptables -w -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
 # Permit public DNS and explicitly approved web ports only.
 iptables -w -A "$CHAIN" -p udp --dport 53 -j ACCEPT
