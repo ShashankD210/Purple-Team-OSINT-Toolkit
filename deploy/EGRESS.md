@@ -4,15 +4,15 @@ This optional deployment profile adds a container boundary without changing the 
 
 ## What it enforces
 
-- Runs the toolkit as UID/GID 10001, with a read-only root filesystem.
+- Runs as the invoking host user's UID/GID (non-root; defaults to 10001 when not set), with a read-only root filesystem.
 - Drops all Linux capabilities, enables no-new-privileges, and applies PID/memory limits.
 - Does not publish container ports.
 - Disables IPv6 on the Compose network.
 - Installs a per-container IPv4 rule in Docker's `DOCKER-USER` chain before running the toolkit.
 - Allows established traffic, DNS (TCP/UDP 53), and TCP 80/443 to public IPv4 destinations.
-- Drops traffic to private, loopback, link-local, carrier-grade NAT, documentation, benchmarking, multicast, and reserved IPv4 ranges, then drops all other forwarded egress.
+- Drops traffic to private, loopback, link-local, carrier-grade NAT, documentation, benchmarking, multicast, and reserved IPv4 ranges, then drops all other forwarded egress. A source-specific `INPUT` rule also blocks connections from the container to services listening on the Docker host.
 
-The policy applies only to the container's source IPv4 address. It does not change the host's `OUTPUT` chain or other containers. The policy script requires Docker's iptables firewall backend and the `DOCKER-USER` chain; it deliberately fails closed if that chain is unavailable or if the container has IPv6 enabled.
+The policy applies only to the container's source IPv4 address. It filters forwarded traffic in `DOCKER-USER` and blocks that container's traffic to host services in `INPUT` on Docker bridge interfaces. It does not change the host's general `OUTPUT` chain or other containers. The policy script requires Docker's iptables firewall backend and the `DOCKER-USER` chain; it deliberately fails closed if that chain is unavailable or if the container has IPv6 enabled.
 
 ## Run
 
@@ -29,7 +29,7 @@ Optional API credentials can be exported before running the wrapper. Compose pas
 ## Limits and operator choices
 
 - Default TCP egress is limited to 80 and 443. DNS is allowed over TCP/UDP 53. Other outbound ports are blocked.
-- The active `portscan` module needs additional destination ports. If that activity is explicitly authorized, set `ALLOW_TCP_PORTS` to a comma-separated allowlist of up to 15 TCP ports before invoking the wrapper, for example `ALLOW_TCP_PORTS=80,443,8443 ./deploy/run-hardened.sh ...`. Do not broaden this list without a rules-of-engagement requirement.
+- The active `portscan` module needs additional destination ports. If that activity is explicitly authorized, set `ALLOW_TCP_PORTS` to a comma-separated allowlist of up to 15 TCP ports before invoking the wrapper, for example `ALLOW_TCP_PORTS=80,443,8443 bash deploy/run-hardened.sh ...`. Do not broaden this list without a rules-of-engagement requirement.
 - The filter is IPv4-only and the Compose network explicitly disables IPv6. If Docker reports an IPv6 address for the container, the script refuses to install the policy.
 - Docker's embedded DNS may proxy resolver traffic through the host. Confirm name resolution in your Docker version and host firewall configuration before production use.
 - This is a host firewall integration, not a replacement for cloud security groups, VPC egress controls, DNS policy, or monitoring. Test it on a dedicated assessment host first.
@@ -42,6 +42,6 @@ If the wrapper is interrupted before its cleanup trap runs, identify the contain
 
 ```bash
 docker ps --filter name=purple-team-osint-recon
-sudo ./deploy/apply-docker-egress-policy.sh --remove <container-id>
+sudo bash ./deploy/apply-docker-egress-policy.sh --remove <container-id>
 docker compose -f deploy/compose.yaml down
 ```
