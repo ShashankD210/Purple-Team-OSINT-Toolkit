@@ -98,7 +98,7 @@ class TestDashboardHostileInput(unittest.TestCase):
 
         def extract_function(name):
             if name == "escapeHtml":
-                match = re.search(r"function escapeHtml\(s\) \{[^\n]*\}", source)
+                match = re.search(r"function escapeHtml\(s\) \{.*\}", source)
                 if not match:
                     raise AssertionError("escapeHtml function not found")
                 return match.group(0)
