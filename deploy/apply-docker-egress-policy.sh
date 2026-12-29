@@ -49,6 +49,7 @@ fi
 
 if [[ "$REMOVE" -eq 1 ]]; then
   iptables -w -D DOCKER-USER -s "$CONTAINER_IP/32" -j "$CHAIN" 2>/dev/null || true
+  iptables -w -D INPUT -i br+ -s "$CONTAINER_IP/32" -j DROP 2>/dev/null || true
   if ! iptables -w -S DOCKER-USER | grep -Fq -- "-j $CHAIN"; then
     iptables -w -F "$CHAIN" 2>/dev/null || true
     iptables -w -X "$CHAIN" 2>/dev/null || true
@@ -101,6 +102,8 @@ iptables -w -A "$CHAIN" -j DROP
 
 iptables -w -C DOCKER-USER -s "$CONTAINER_IP/32" -j "$CHAIN" 2>/dev/null ||
   iptables -w -I DOCKER-USER 1 -s "$CONTAINER_IP/32" -j "$CHAIN"
+iptables -w -C INPUT -i br+ -s "$CONTAINER_IP/32" -j DROP 2>/dev/null ||
+  iptables -w -I INPUT 1 -i br+ -s "$CONTAINER_IP/32" -j DROP
 
 echo "Applied egress policy to $CONTAINER_IP."
 echo "Allowed: public DNS (TCP/UDP 53) and TCP ports $ALLOW_TCP_PORTS."
