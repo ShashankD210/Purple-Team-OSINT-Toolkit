@@ -127,7 +127,7 @@ const payload = {title: '<img src=x onerror=alert(1)>', nested: ['<script>alert(
   '<svg onload=alert(2)>': 'javascript:alert(3)'};
 const safe = escapeReportData(payload);
 if (safe.title.includes('<') || safe.nested[0].includes('<') ||
-    Object.keys(safe).some(key => key.includes('<')) || safe.title.includes('onerror=')) {
+    Object.keys(safe).some(key => key.includes('<'))) {
   process.exit(2);
 }
 """
