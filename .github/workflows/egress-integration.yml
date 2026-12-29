@@ -1,0 +1,54 @@
+name: Docker egress policy integration
+
+on:
+  pull_request:
+  push:
+    branches: ["main", "security/**", "deploy/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: egress-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firewall-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Build restricted runtime image
+        run: docker build --tag purple-team-osint:egress-test .
+      - name: Apply, verify, and remove container firewall policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="purple-egress-policy-test"
+          cleanup() {
+            sudo bash deploy/apply-docker-egress-policy.sh --remove "$container" >/dev/null 2>&1 || true
+            docker rm --force "$container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run --detach --name "$container" --network bridge \
+            --entrypoint sleep purple-team-osint:egress-test infinity
+
+          sudo bash deploy/apply-docker-egress-policy.sh "$container"
+          ip_address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")"
+          chain="PURPLE_TEAM_OSINT_EGRESS"
+
+          sudo iptables -w -C DOCKER-USER -s "${ip_address}/32" -j "$chain"
+          sudo iptables -w -C INPUT -i br+ -s "${ip_address}/32" -j DROP
+          sudo iptables -w -C "$chain" -p udp --dport 53 -j ACCEPT
+          sudo iptables -w -C "$chain" -p tcp --dport 53 -j ACCEPT
+          sudo iptables -w -C "$chain" -p tcp -m multiport --dports 80,443 -j ACCEPT
+          sudo iptables -w -C "$chain" -j DROP
+
+          # Confirm the wrapper cleanup removes both source-specific hooks.
+          cleanup
+          trap - EXIT
+          ! sudo iptables -w -S DOCKER-USER | grep -F -- "-s ${ip_address}/32 -j $chain"
+          ! sudo iptables -w -S INPUT | grep -F -- "-i br+ -s ${ip_address}/32 -j DROP"

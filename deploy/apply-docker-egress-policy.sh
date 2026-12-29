@@ -41,8 +41,10 @@ if [[ "${#CONTAINER_IPS[@]}" -ne 1 || ! "${CONTAINER_IPS[0]}" =~ ^([0-9]{1,3}\.)
   exit 1
 fi
 CONTAINER_IP="${CONTAINER_IPS[0]}"
-IPV6_ADDRESS="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}}{{end}}' "$CONTAINER")"
-if [[ -n "$IPV6_ADDRESS" ]]; then
+# Docker's Go template prints "invalid IP" for a nil net.IP unless guarded.
+IPV6_ADDRESS="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{if .GlobalIPv6Address}}{{.GlobalIPv6Address}}{{end}}{{end}}' "$CONTAINER")"
+# Docker may stringify an unset net.IP as the literal sentinel "invalid IP".
+if [[ -n "$IPV6_ADDRESS" && "$IPV6_ADDRESS" != "invalid IP" ]]; then
   echo "Container has an IPv6 address ($IPV6_ADDRESS); disable IPv6 on its Docker network before applying this IPv4-only policy." >&2
   exit 1
 fi
