@@ -1,21 +1,25 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes are provided for the latest version on the default branch (main). Older commits and unmaintained forks may not receive security updates.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please report suspected vulnerabilities privately through [GitHub's private vulnerability reporting](https://github.com/ShashankD210/Purple-Team-OSINT-Toolkit/security/advisories/new) when available. If private reporting is unavailable, contact the repository maintainer through their GitHub profile and request a private channel.
 
-Use this section to tell people how to report a vulnerability.
+Please include:
+- A concise description and potential impact.
+- The affected file, version, or commit.
+- Reproduction steps or a minimal proof of concept that does not access third-party systems or expose real credentials or personal data.
+- Any suggested mitigation, if known.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Do not open a public issue for an unpatched vulnerability. Do not include live API keys, access tokens, private target data, or personal information in a report.
+
+## Response expectations
+
+The maintainer will acknowledge reports as soon as reasonably possible, assess severity and scope, and coordinate a fix and disclosure timeline with the reporter. No fixed response-time SLA is currently offered.
+
+## Scope and safe testing
+
+Only test systems you own or have explicit written permission to assess. Do not use this project's reconnaissance features to access, disrupt, or exfiltrate data from systems outside an authorized scope.

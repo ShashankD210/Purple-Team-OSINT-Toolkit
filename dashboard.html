@@ -329,10 +329,22 @@ function fieldRow(k, v) {
   return `<div class="field-row"><div class="k">${k}</div><div class="v mono">${v ?? '—'}</div></div>`;
 }
 
-function renderReport(data) {
-  report = data;
-  el('mh-target').textContent = data.target || 'unknown target';
-  el('mh-time').textContent = data.generated_at ? new Date(data.generated_at).toLocaleString() : '';
+// Treat report JSON as untrusted input. Escape every report-derived string
+// and object key before it reaches the dashboard's innerHTML templates.
+function escapeReportData(value) {
+  if (typeof value === 'string') return escapeHtml(value);
+  if (Array.isArray(value)) return value.map(escapeReportData);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [escapeHtml(key), escapeReportData(item)]));
+  }
+  return value;
+}
+
+function renderReport(input) {
+  report = input;
+  el('mh-target').textContent = input.target || 'unknown target';
+  el('mh-time').textContent = input.generated_at ? new Date(input.generated_at).toLocaleString() : '';
+  const data = escapeReportData(input);
 
   // --- risk summary ---
   const rs = data.risk_summary || { score: 0, findings: [] };
@@ -614,7 +626,12 @@ function renderReport(data) {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>'"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\'':'&#39;','"':'&quot;'})[c]);
+  return String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
 
 function loadFile(file) {
