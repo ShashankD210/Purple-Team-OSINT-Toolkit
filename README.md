@@ -118,9 +118,12 @@ The JavaScript discovery module validates the homepage and each linked script
 before fetching it. It rejects non-HTTP(S) URLs, embedded credentials, and
 hostnames or IP literals resolving to loopback, private, link-local, multicast,
 or other non-global address ranges. Redirect destinations are revalidated too.
-DNS is checked immediately before each request; environments with strict
-requirements should additionally enforce outbound egress filtering or socket-
-level destination pinning to mitigate DNS-rebinding races.
+Each connection resolves the hostname, rejects the complete answer set if any
+address is non-public, and opens the socket to the validated numeric IP (not
+the hostname). HTTPS still verifies the original hostname through SNI and
+certificate checks. Proxy environment settings are disabled for this restricted
+fetcher so a proxy cannot perform an independent DNS lookup. Network-level
+outbound egress filtering remains recommended as defense in depth.
 
 API calls log provider failures and HTTP 429 rate-limit responses without
 printing API credentials. Censys is optional and only queries public IPs
