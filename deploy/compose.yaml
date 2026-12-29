@@ -1,0 +1,36 @@
+services:
+  osint-recon:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: purple-team-osint:local
+    container_name: purple-team-osint-recon
+    init: true
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    volumes:
+      - ../reports:/reports
+    environment:
+      HIBP_API_KEY: ${HIBP_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SHODAN_API_KEY: ${SHODAN_API_KEY:-}
+      CENSYS_API_ID: ${CENSYS_API_ID:-}
+      CENSYS_API_SECRET: ${CENSYS_API_SECRET:-}
+    # Keep the container idle until the host egress policy is installed.
+    entrypoint: ["sleep"]
+    command: ["infinity"]
+    networks:
+      - restricted-egress
+
+networks:
+  restricted-egress:
+    driver: bridge
+    enable_ipv6: false
