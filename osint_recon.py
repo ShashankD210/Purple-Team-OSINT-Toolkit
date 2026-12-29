@@ -63,7 +63,11 @@ your organization's rules of engagement and local law.
 """
 
 import argparse
+import base64
+import csv
+import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -90,6 +94,8 @@ WAYBACK_CDX_URL = (
     "?url={domain}/*&output=json&fl=original,timestamp&collapse=urlkey&limit=500"
 )
 BGPVIEW_IP_URL = "https://api.bgpview.io/ip/{ip}"
+CENSYS_HOST_URL = "https://api.platform.censys.io/v2/hosts/{ip}"
+LOGGER = logging.getLogger("purple_team_osint")
 
 SECRET_PATTERNS = {
     "aws_access_key_id": re.compile(r"AKIA[0-9A-Z]{16}"),
@@ -257,8 +263,64 @@ def require_authorization(args):
 
 def http_get_json(url, headers=None):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+    try:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        host = urllib.parse.urlsplit(url).netloc
+        if exc.code == 429:
+            LOGGER.warning("API rate limit reached: host=%s retry_after=%s", host, exc.headers.get("Retry-After", "unknown"))
+        else:
+            LOGGER.warning("API request failed: host=%s status=%s", host, exc.code)
+        raise
+    except urllib.error.URLError as exc:
+        LOGGER.warning("API request failed: host=%s reason=%s", urllib.parse.urlsplit(url).netloc, exc.reason)
+        raise
+
+
+def validate_public_url(url):
+    """Reject non-HTTP(S), credential-bearing, and non-public URL destinations."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only absolute HTTP(S) URLs are allowed")
+    if parsed.username or parsed.password:
+        raise ValueError("URLs containing credentials are not allowed")
+    host = parsed.hostname.rstrip(".")
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            answers = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ValueError("Destination hostname did not resolve") from exc
+        addresses = [ipaddress.ip_address(item[4][0].split("%", 1)[0]) for item in answers]
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Destination resolves to a non-public IP address")
+    return url
+
+
+class PublicOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class PublicOnlyHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        validate_public_url(req.full_url)
+        return super().http_open(req)
+
+
+class PublicOnlyHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        validate_public_url(req.full_url)
+        return super().https_open(req)
+
+
+def safe_public_urlopen(request, timeout=REQUEST_TIMEOUT, context=None):
+    """Validate destinations and every redirect; use egress controls for rebinding defense."""
+    opener = urllib.request.build_opener(PublicOnlyHTTPHandler(), PublicOnlyHTTPSHandler(context=context), PublicOnlyRedirectHandler())
+    return opener.open(request, timeout=timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -693,6 +755,32 @@ def run_wayback_module(domain):
 # shodan module (optional) — open ports / banners for resolved IPs
 # ---------------------------------------------------------------------------
 
+def run_censys_module(ip_list):
+    """Optional Censys host lookup using CENSYS_API_ID and CENSYS_API_SECRET."""
+    api_id, api_secret = os.environ.get("CENSYS_API_ID"), os.environ.get("CENSYS_API_SECRET")
+    if not api_id or not api_secret:
+        return {"note": "Set CENSYS_API_ID and CENSYS_API_SECRET to enable this module. Skipped.", "results": {}}
+    auth = base64.b64encode(f"{api_id}:{api_secret}".encode()).decode()
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Authorization": f"Basic {auth}"}
+    results = {}
+    for ip in ip_list:
+        try:
+            if not ipaddress.ip_address(ip).is_global:
+                results[ip] = {"error": "Non-public IP skipped"}
+                continue
+            data = http_get_json(CENSYS_HOST_URL.format(ip=urllib.parse.quote(ip, safe=":")), headers=headers)
+            host = data.get("result", {})
+            results[ip] = {"last_updated_at": host.get("last_updated_at"), "services": [
+                {"port": svc.get("port"), "service_name": svc.get("service_name"), "transport_protocol": svc.get("transport_protocol")}
+                for svc in host.get("services", [])[:100]
+            ]}
+        except urllib.error.HTTPError as exc:
+            results[ip] = {"error": f"HTTP {exc.code}"}
+        except Exception as exc:  # noqa: BLE001
+            results[ip] = {"error": str(exc)}
+    return {"results": results}
+
+
 def run_shodan_module(ip_list):
     api_key = os.environ.get("SHODAN_API_KEY")
     if not api_key:
@@ -839,25 +927,34 @@ def run_jsfiles_module(domain, max_files=15, max_bytes=300_000):
     for scheme in ("https", "http"):
         base_url = f"{scheme}://{domain}/"
         try:
+            validate_public_url(base_url)
             req = urllib.request.Request(base_url, headers={"User-Agent": USER_AGENT})
             ctx = ssl.create_default_context() if scheme == "https" else None
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as resp:
+            with safe_public_urlopen(req, context=ctx) as resp:
                 html = resp.read(max_bytes).decode("utf-8", errors="replace")
             break
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.info("Homepage request blocked or failed (%s): %s", scheme, exc)
             html, base_url = None, None
     if html is None:
-        return {"reachable": False, "note": "Could not fetch homepage over HTTPS or HTTP"}
+        return {"reachable": False, "note": "Could not fetch homepage (unsafe/private destinations are blocked)"}
 
-    script_urls = extract_script_srcs(html, base_url)[:max_files]
-    print(f"[jsfiles] Scanning {len(script_urls)} linked JS file(s) for secret patterns ...")
+    candidates = extract_script_srcs(html, base_url)[:max_files]
+    script_urls = []
+    for url in candidates:
+        try:
+            script_urls.append(validate_public_url(url))
+        except ValueError as exc:
+            LOGGER.warning("Blocked linked script destination: host=%s reason=%s", urllib.parse.urlsplit(url).netloc, exc)
+    print(f"[jsfiles] Scanning {len(script_urls)} safe linked JS file(s) for secret patterns ...")
     findings = []
     for url in script_urls:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+            with safe_public_urlopen(req) as resp:
                 content = resp.read(max_bytes).decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.info("Skipped JS resource host=%s reason=%s", urllib.parse.urlsplit(url).netloc, exc)
             continue
         hits = scan_js_for_secrets(content)
         if hits:
@@ -1128,6 +1225,21 @@ def build_risk_summary(report):
                 }
             )
 
+    censys_results = report.get("censys", {}).get("results", {})
+    observed = [(ip, item) for ip, item in censys_results.items() if item.get("services")]
+    if observed:
+        findings.append({"severity": "info", "title": "Services observed by Censys",
+                          "detail": f"{sum(len(item['services']) for _, item in observed)} service record(s) across {len(observed)} host(s); independently validate current exposure"})
+
+    for finding in findings:
+        title = finding["title"].lower()
+        if any(term in title for term in ("publicly listable", "known cves", "breach", "reachable", "expires")):
+            finding.update(confidence="high", evidence_type="direct_observation_or_provider_record")
+        elif any(term in title for term in ("possible", "sensitive-looking", "lookalike", "footprint", "headers", "spf", "dmarc")):
+            finding.update(confidence="low", evidence_type="heuristic_or_configuration_signal")
+        else:
+            finding.update(confidence="medium", evidence_type="observed_metadata_requires_validation")
+
     weights = {"high": 30, "medium": 15, "low": 5, "info": 2}
     score = min(100, sum(weights.get(f["severity"], 0) for f in findings))
     return {"score": score, "findings": findings}
@@ -1145,9 +1257,40 @@ DOMAIN_ONLY_MODULES = {"domain", "exposure", "breach", "typosquat", "buckets",
 IP_OK_MODULES = {"techstack", "tls", "asn", "shodan", "portscan", "full"}
 
 
+def write_csv_output(report, path):
+    findings = report.get("risk_summary", {}).get("findings", [])
+    columns = ["severity", "confidence", "evidence_type", "title", "detail"]
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        for finding in findings:
+            writer.writerow({key: finding.get(key, "") for key in columns})
+    print(f"CSV findings written to {path}")
+
+
+def write_sarif_output(report, path):
+    rules, results = [], []
+    for index, finding in enumerate(report.get("risk_summary", {}).get("findings", [])):
+        rule_id = "purple-team-" + re.sub(r"[^a-z0-9]+", "-", finding.get("title", "finding").lower()).strip("-")
+        if not any(rule.get("id") == rule_id for rule in rules):
+            rules.append({"id": rule_id, "name": finding.get("title", "Finding")})
+        level = {"high": "error", "medium": "warning", "low": "note", "info": "none"}.get(finding.get("severity"), "note")
+        results.append({"ruleId": rule_id, "level": level, "message": {"text": finding.get("detail", "")},
+                        "properties": {"confidence": finding.get("confidence", "unknown"), "evidence_type": finding.get("evidence_type", "unspecified")}})
+    payload = {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+               "runs": [{"tool": {"driver": {"name": "Purple Team OSINT Toolkit", "rules": rules}}, "results": results}]}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2)
+    print(f"SARIF 2.1.0 findings written to {path}")
+
+
 def _emit(report, args):
-    """Write JSON report + optional HTML report + bundled dashboard."""
+    """Write JSON report + optional HTML, CSV and SARIF outputs."""
     write_output(report, args.output)
+    if getattr(args, "csv", None):
+        write_csv_output(report, args.csv)
+    if getattr(args, "sarif", None):
+        write_sarif_output(report, args.sarif)
     if getattr(args, "html", None):
         write_html_output(report, args.html, args.output)
         write_dashboard_copy(args.html, args.output)
@@ -1380,6 +1523,9 @@ def cmd_full(args):
     if args.with_shodan:
         report["shodan"] = run_shodan_module(ips)
 
+    if args.with_censys:
+        report["censys"] = run_censys_module(ips)
+
     if args.with_portscan:
         ports = args.ports
         if isinstance(ports, str):
@@ -1467,6 +1613,8 @@ def build_parser():
         help="Confirm you own this target or have written authorization to assess it.",
     )
     p.add_argument("-o", "--output", help="Write JSON report to this path")
+    p.add_argument("--csv", help="Export risk findings to CSV")
+    p.add_argument("--sarif", help="Export findings as SARIF 2.1.0")
     p.add_argument(
         "--html",
         help="Also write a self-contained standalone HTML report to this path",
@@ -1548,6 +1696,7 @@ def build_parser():
     f.add_argument("--emails", nargs="+", default=[], help="Email addresses to check for breaches")
     f.add_argument("--org-name", help="Organization name to derive bucket-name guesses from")
     f.add_argument("--with-shodan", action="store_true", help="Also run the Shodan module (needs SHODAN_API_KEY)")
+    f.add_argument("--with-censys", action="store_true", help="Also run Censys host lookups (needs CENSYS_API_ID and CENSYS_API_SECRET)")
     f.add_argument(
         "--with-portscan",
         action="store_true",
@@ -1572,4 +1721,6 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "WARNING").upper(),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     main()
