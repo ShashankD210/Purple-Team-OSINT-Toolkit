@@ -4,7 +4,7 @@ The repository workflows now provide:
 
 - Python dependency vulnerability auditing with a pinned `pip-audit` release.
 - Gitleaks scanning of the full Git history on pull requests, pushes to protected development branches, and weekly.
-- CodeQL static analysis for Python.
+- GitHub-managed CodeQL default setup for Python. The repository intentionally does not define a competing advanced CodeQL workflow; enabling both configurations causes SARIF upload failures.
 - A disposable-runner integration test that applies, inspects, and removes the Docker `DOCKER-USER` egress policy.
 - Python 3.11–3.13 offline test coverage and a restricted Docker image build.
 
