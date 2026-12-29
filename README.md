@@ -127,7 +127,7 @@ resolved for the authorized target.
 
 ### Active vs. passive
 
-Twelve of the fourteen modules are **passive** — they only consume data
+Thirteen of the fourteen modules are **passive** — they only consume data
 that's already published. `portscan` is the exception: it opens TCP
 connections to the target. Concretely:
 
