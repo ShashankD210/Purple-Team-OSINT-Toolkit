@@ -15,6 +15,10 @@ command -v sudo >/dev/null 2>&1 || { echo "sudo is required to install the conta
 
 export PUID="${PUID:-$(id -u)}"
 export PGID="${PGID:-$(id -g)}"
+if [[ ! "$PUID" =~ ^[0-9]+$ || ! "$PGID" =~ ^[0-9]+$ ]] || (( 10#$PUID == 0 )); then
+  echo "PUID and PGID must be numeric, and PUID must identify a non-root user." >&2
+  exit 2
+fi
 mkdir -p "$ROOT_DIR/reports"
 cleanup() {
   if [[ -n "$CONTAINER_ID" ]]; then
