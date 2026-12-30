@@ -63,7 +63,7 @@ class TestAdditionalInputValidation(unittest.TestCase):
 
 class TestHttpRetryPolicy(unittest.TestCase):
     @mock.patch("osint_recon.time.sleep")
-    @mock.patch("osint_recon.urllib.request.urlopen")
+    @mock.patch("osint_recon.safe_public_urlopen")
     def test_retries_transient_transport_failure(self, urlopen, sleep):
         response = mock.MagicMock()
         response.__enter__.return_value.read.return_value = b'{"ok": true}'
@@ -73,7 +73,7 @@ class TestHttpRetryPolicy(unittest.TestCase):
         sleep.assert_called_once()
 
     @mock.patch("osint_recon.time.sleep")
-    @mock.patch("osint_recon.urllib.request.urlopen")
+    @mock.patch("osint_recon.safe_public_urlopen")
     def test_retries_rate_limit_and_honors_retry_after(self, urlopen, sleep):
         headers = email.message.Message()
         headers["Retry-After"] = "2"
@@ -85,7 +85,7 @@ class TestHttpRetryPolicy(unittest.TestCase):
         sleep.assert_called_once_with(2.0)
 
     @mock.patch("osint_recon.time.sleep")
-    @mock.patch("osint_recon.urllib.request.urlopen")
+    @mock.patch("osint_recon.safe_public_urlopen")
     def test_does_not_retry_non_transient_http_errors(self, urlopen, sleep):
         error = urllib.error.HTTPError("https://api.example.test", 404, "missing",
                                        email.message.Message(), None)
