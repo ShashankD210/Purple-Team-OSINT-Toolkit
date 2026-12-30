@@ -193,56 +193,83 @@ HTTP_PORTS = {80, 81, 443, 1080, 2082, 2083, 2086, 2087, 2095, 2096, 3000,
 
 
 def normalize_target(raw):
-    """Accept a domain, a URL (scheme://host[:port][/path]), or an IP literal.
+    """Validate and normalize a domain, HTTP(S) URL, or IP literal.
 
-    Returns (kind, target, original) where kind is "domain" or "ip" and
-    target is the value downstream code should treat as the host.
+    URL paths are accepted for convenience, but downstream modules receive
+    only the validated host. Bare host:port and bracketed IPv6 are supported.
     """
-    if raw is None:
-        raise ValueError("target is required")
-    s = raw.strip()
-    if not s:
+    if not isinstance(raw, str):
+        raise ValueError("target must be a string")
+    value = raw.strip()
+    if not value:
         raise ValueError("target is empty")
-    # URL form?
-    if "://" in s:
-        parsed = urllib.parse.urlparse(s)
-        host = parsed.hostname  # strips brackets from IPv6, lowercases
-        if not host:
-            raise ValueError(f"could not extract host from URL: {raw}")
-    elif s.startswith("["):
-        # bare bracketed IPv6: "[::1]:8080" -> "::1"
-        end = s.find("]")
-        if end == -1:
-            raise ValueError(f"unbalanced bracket in target: {raw}")
-        host = s[1:end]
-    else:
-        # Strip trailing path if user wrote "host/path"; keep any ":port"
-        # suffix intact so IPv6 and "host:port" both survive.
-        host = s.split("/", 1)[0]
-        # Strip a trailing :port only when there's exactly one ":" and the
-        # tail is all digits — this matches "example.com:8443" while leaving
-        # IPv6 literals ("::1", "fe80::1") untouched.
-        if ":" in host and not host.startswith("["):
-            head, _, tail = host.rpartition(":")
-            if head.count(":") == 0 and tail.isdigit():
-                host = head
-    host = host.strip("[]").lower()
-    if not host:
-        raise ValueError(f"could not extract host from target: {raw}")
-    # IPv4 literal
-    try:
-        socket.inet_aton(host)
-        return "ip", host, raw
-    except OSError:
-        pass
-    # IPv6 literal
-    try:
-        socket.inet_pton(socket.AF_INET6, host)
-        return "ip", host, raw
-    except OSError:
-        pass
-    return "domain", host, raw
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("target contains control characters")
+    if any(char.isspace() for char in value) or any(char in value for char in ("\\", "@", "?", "#")):
+        raise ValueError("target contains unsupported whitespace or URL characters")
 
+    port = None
+    if "://" in value:
+        try:
+            parsed = urllib.parse.urlsplit(value)
+            if parsed.scheme.lower() not in ("http", "https"):
+                raise ValueError("only HTTP(S) target URLs are allowed")
+            if parsed.username is not None or parsed.password is not None:
+                raise ValueError("target URLs must not contain credentials")
+            host = parsed.hostname
+            port = parsed.port  # validates numeric range and malformed ports
+        except ValueError as exc:
+            raise ValueError("invalid target URL or port") from exc
+        if not host:
+            raise ValueError("target URL must contain a hostname")
+    else:
+        candidate = value.split("/", 1)[0]
+        if candidate.startswith("["):
+            closing = candidate.find("]")
+            if closing < 0:
+                raise ValueError("unbalanced IPv6 brackets in target")
+            host = candidate[1:closing]
+            suffix = candidate[closing + 1:]
+            if suffix:
+                if not suffix.startswith(":") or not suffix[1:].isdigit():
+                    raise ValueError("invalid port suffix after bracketed IPv6 target")
+                port = int(suffix[1:])
+        else:
+            host = candidate
+            # A single colon followed by digits is a host:port suffix.
+            if host.count(":") == 1:
+                possible_host, possible_port = host.rsplit(":", 1)
+                if possible_port.isdigit():
+                    host, port = possible_host, int(possible_port)
+
+    if port is not None and not 1 <= port <= 65535:
+        raise ValueError("target port must be between 1 and 65535")
+    host = host.rstrip(".").lower()
+    if not host:
+        raise ValueError("target hostname is empty")
+
+    try:
+        address = ipaddress.ip_address(host)
+        return "ip", address.compressed, raw
+    except ValueError:
+        pass
+
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("target hostname is not valid IDNA") from exc
+    if len(ascii_host) > 253:
+        raise ValueError("target hostname exceeds 253 characters")
+    labels = ascii_host.split(".")
+    if len(labels) < 2 or any(
+        not label or len(label) > 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    ):
+        raise ValueError("target must be a valid fully-qualified domain name")
+    if labels[-1].isdigit():
+        raise ValueError("target domain must have a non-numeric top-level label")
+    return "domain", ascii_host, raw
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
@@ -262,22 +289,31 @@ def require_authorization(args):
         )
 
 
-def http_get_json(url, headers=None):
+def http_get_json(url, headers=None, retries=2, backoff=0.5):
+    """GET JSON with bounded retries for transient transport and API failures."""
     req = urllib.request.Request(url, headers=headers or {"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace"))
-    except urllib.error.HTTPError as exc:
-        host = urllib.parse.urlsplit(url).netloc
-        if exc.code == 429:
-            LOGGER.warning("API rate limit reached: host=%s retry_after=%s", host, exc.headers.get("Retry-After", "unknown"))
-        else:
-            LOGGER.warning("API request failed: host=%s status=%s", host, exc.code)
-        raise
-    except urllib.error.URLError as exc:
-        LOGGER.warning("API request failed: host=%s reason=%s", urllib.parse.urlsplit(url).netloc, exc.reason)
-        raise
-
+    host = urllib.parse.urlsplit(url).netloc
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code == 429 or exc.code in (500, 502, 503, 504)
+            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            LOGGER.warning("API request failed host=%s status=%s attempt=%s", host, exc.code, attempt + 1)
+            if not retryable or attempt >= retries:
+                raise
+            try:
+                delay = min(float(retry_after), 10.0) if retry_after else min(backoff * (2 ** attempt), 4.0)
+            except (TypeError, ValueError):
+                delay = min(backoff * (2 ** attempt), 4.0)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            LOGGER.warning("API transport failure host=%s attempt=%s error_type=%s", host, attempt + 1, type(exc).__name__)
+            if attempt >= retries:
+                raise
+            delay = min(backoff * (2 ** attempt), 4.0)
+        time.sleep(max(0.0, delay))
+    raise RuntimeError("unreachable retry state")
 
 def validate_public_url(url):
     """Reject non-HTTP(S), credential-bearing, and non-public URL destinations."""
