@@ -370,7 +370,9 @@ def require_authorization(args):
 def http_get_json(url, headers=None, retries=2, backoff=0.5):
     """GET JSON with bounded retries for transient transport and API failures."""
     req = urllib.request.Request(url, headers=headers or {"User-Agent": USER_AGENT})
-    host = urllib.parse.urlsplit(url).netloc
+    # Never log netloc: URL userinfo may contain API credentials or passwords.
+    parsed_url = urllib.parse.urlsplit(url)
+    host = parsed_url.hostname or "<invalid-host>"
     for attempt in range(retries + 1):
         try:
             with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
