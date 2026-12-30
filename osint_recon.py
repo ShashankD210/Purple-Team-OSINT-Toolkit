@@ -360,7 +360,7 @@ def http_get_json(url, headers=None, retries=2, backoff=0.5):
     host = urllib.parse.urlsplit(url).netloc
     for attempt in range(retries + 1):
         try:
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+            with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="replace"))
         except urllib.error.HTTPError as exc:
             retryable = exc.code == 429 or exc.code in (500, 502, 503, 504)
@@ -696,7 +696,7 @@ def fetch_headers(domain):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
             ctx = ssl.create_default_context() if scheme == "https" else None
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as resp:
+            with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as resp:
                 return scheme, dict(resp.getheaders())
         except Exception:  # noqa: BLE001
             continue
@@ -733,7 +733,7 @@ def run_tls_module(domain, port=443):
     print(f"[tls] Inspecting TLS certificate for {domain}:{port} ...")
     ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((domain, port), timeout=REQUEST_TIMEOUT) as sock:
+        with _connect_public_socket(domain, port, REQUEST_TIMEOUT) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as ssock:
                 cert = ssock.getpeercert()
                 cipher = ssock.cipher()
@@ -795,7 +795,7 @@ def candidate_bucket_names(domain, org_name=None):
 def http_status(url):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
             body = resp.read(4096).decode("utf-8", errors="replace")
             return resp.status, body
     except urllib.error.HTTPError as e:
@@ -1136,11 +1136,11 @@ def _tcp_connect(host, port, timeout):
     Server / status-line. For everything else, attempts a short recv to
     capture any server-initiated banner. No payload beyond that.
     """
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
     try:
-        sock.connect((host, port))
-    except (socket.timeout, OSError):
+        # Resolve once, reject private/mixed DNS answers, and connect to the
+        # validated numeric address to prevent DNS rebinding at connect time.
+        sock = _connect_public_socket(host, port, timeout)
+    except (socket.timeout, OSError, ValueError):
         return False, None
     banner = None
     try:
