@@ -161,6 +161,7 @@
     background: none; border: 1px solid var(--rule); padding: 7px 14px; cursor: pointer; border-radius: 2px;
   }
   .reload-bar button:hover { color: var(--paper); border-color: var(--sage); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -666,7 +667,7 @@ function loadFile(file) {
 
 const dropzone = el('dropzone');
 const fileInput = el('file-input');
-dropzone.addEventListener('click', (event) => { if (event.target !== fileInput) fileInput.click(); });
+dropzone.addEventListener('click', (event) => { if (event.target === dropzone || event.target.id === 'dropzone-help') fileInput.click(); });
 dropzone.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); } });
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
