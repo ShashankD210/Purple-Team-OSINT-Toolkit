@@ -161,6 +161,7 @@
     background: none; border: 1px solid var(--rule); padding: 7px 14px; cursor: pointer; border-radius: 2px;
   }
   .reload-bar button:hover { color: var(--paper); border-color: var(--sage); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -177,19 +178,19 @@
 </div>
 
 <div class="layout">
-  <nav class="tabs" id="tabs" style="display:none;">
-    <button data-pane="p-summary" class="active">01 · Risk Summary</button>
-    <button data-pane="p-domain">02 · Domain &amp; DNS</button>
-    <button data-pane="p-exposure">03 · Exposure</button>
-    <button data-pane="p-breach">04 · Breach Check</button>
-    <button data-pane="p-tech">05 · Tech &amp; TLS</button>
-    <button data-pane="p-cloud">06 · Cloud &amp; Repos</button>
-    <button data-pane="p-wayback">07 · Wayback</button>
-    <button data-pane="p-typosquat">08 · Typosquats</button>
-    <button data-pane="p-asn">09 · ASN / Network</button>
-    <button data-pane="p-jsfiles">10 · JS Secrets</button>
-    <button data-pane="p-shodan">11 · Shodan</button>
-    <button data-pane="p-portscan">12 · Port Scan (active)</button>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Report sections" style="display:none;">
+    <button id="tab-summary" type="button" role="tab" aria-selected="true" aria-controls="p-summary" tabindex="0" data-pane="p-summary" class="active">01 · Risk Summary</button>
+    <button id="tab-domain" type="button" role="tab" aria-selected="false" aria-controls="p-domain" tabindex="-1" data-pane="p-domain" class="">02 · Domain &amp; DNS</button>
+    <button id="tab-exposure" type="button" role="tab" aria-selected="false" aria-controls="p-exposure" tabindex="-1" data-pane="p-exposure" class="">03 · Exposure</button>
+    <button id="tab-breach" type="button" role="tab" aria-selected="false" aria-controls="p-breach" tabindex="-1" data-pane="p-breach" class="">04 · Breach Check</button>
+    <button id="tab-tech" type="button" role="tab" aria-selected="false" aria-controls="p-tech" tabindex="-1" data-pane="p-tech" class="">05 · Tech &amp; TLS</button>
+    <button id="tab-cloud" type="button" role="tab" aria-selected="false" aria-controls="p-cloud" tabindex="-1" data-pane="p-cloud" class="">06 · Cloud &amp; Repos</button>
+    <button id="tab-wayback" type="button" role="tab" aria-selected="false" aria-controls="p-wayback" tabindex="-1" data-pane="p-wayback" class="">07 · Wayback</button>
+    <button id="tab-typosquat" type="button" role="tab" aria-selected="false" aria-controls="p-typosquat" tabindex="-1" data-pane="p-typosquat" class="">08 · Typosquats</button>
+    <button id="tab-asn" type="button" role="tab" aria-selected="false" aria-controls="p-asn" tabindex="-1" data-pane="p-asn" class="">09 · ASN / Network</button>
+    <button id="tab-jsfiles" type="button" role="tab" aria-selected="false" aria-controls="p-jsfiles" tabindex="-1" data-pane="p-jsfiles" class="">10 · JS Secrets</button>
+    <button id="tab-shodan" type="button" role="tab" aria-selected="false" aria-controls="p-shodan" tabindex="-1" data-pane="p-shodan" class="">11 · Shodan</button>
+    <button id="tab-portscan" type="button" role="tab" aria-selected="false" aria-controls="p-portscan" tabindex="-1" data-pane="p-portscan" class="">12 · Port Scan (active)</button>
   </nav>
 
   <main>
@@ -197,13 +198,15 @@
       <h2>No report loaded</h2>
       <p>Run <span class="mono">osint_recon.py full &lt;domain&gt; --authorized -o report.json</span>
       then load that file here. Nothing is uploaded anywhere — it's read locally in your browser.</p>
-      <div class="dropzone" id="dropzone">
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Choose or drop a JSON report file">
         <div class="label">CLICK OR DROP report.json</div>
-        <input type="file" id="file-input" accept="application/json" />
+        <label for="file-input" class="sr-only">Choose a JSON report file</label>
+        <input type="file" id="file-input" accept="application/json,.json" aria-describedby="dropzone-help" />
+        <span id="dropzone-help" class="sr-only">Select a JSON report file from your device.</span>
       </div>
     </div>
 
-    <section class="pane" id="p-summary">
+    <section class="pane" id="p-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">
       <h2 class="section-title">Risk Summary</h2>
       <div class="score-block">
         <div class="score-num mono" id="score-num">0</div>
@@ -212,7 +215,7 @@
       <div id="findings-list"></div>
     </section>
 
-    <section class="pane" id="p-domain">
+    <section class="pane" id="p-domain" role="tabpanel" aria-labelledby="tab-domain" tabindex="0">
       <h2 class="section-title">WHOIS</h2>
       <div id="whois-fields"></div>
 
@@ -223,7 +226,7 @@
       <div id="subdomain-wrap"></div>
     </section>
 
-    <section class="pane" id="p-exposure">
+    <section class="pane" id="p-exposure" role="tabpanel" aria-labelledby="tab-exposure" tabindex="0">
       <h2 class="section-title">Mail Authentication Posture</h2>
       <div id="spf-dmarc"></div>
 
@@ -235,12 +238,12 @@
       <ul class="dork-list" id="dork-list"></ul>
     </section>
 
-    <section class="pane" id="p-breach">
+    <section class="pane" id="p-breach" role="tabpanel" aria-labelledby="tab-breach" tabindex="0">
       <h2 class="section-title">HaveIBeenPwned Results</h2>
       <div id="breach-wrap"></div>
     </section>
 
-    <section class="pane" id="p-tech">
+    <section class="pane" id="p-tech" role="tabpanel" aria-labelledby="tab-tech" tabindex="0">
       <h2 class="section-title">HTTP Response &amp; Server Banners</h2>
       <div id="tech-fields"></div>
 
@@ -251,7 +254,7 @@
       <div id="tls-fields"></div>
     </section>
 
-    <section class="pane" id="p-cloud">
+    <section class="pane" id="p-cloud" role="tabpanel" aria-labelledby="tab-cloud" tabindex="0">
       <h2 class="section-title">Cloud Storage Bucket Exposure</h2>
       <div id="bucket-wrap"></div>
 
@@ -260,33 +263,33 @@
       <div id="repo-wrap"></div>
     </section>
 
-    <section class="pane" id="p-wayback">
+    <section class="pane" id="p-wayback" role="tabpanel" aria-labelledby="tab-wayback" tabindex="0">
       <h2 class="section-title">Wayback Machine — Sensitive-Looking Archived Paths</h2>
       <div id="wayback-wrap"></div>
     </section>
 
-    <section class="pane" id="p-typosquat">
+    <section class="pane" id="p-typosquat" role="tabpanel" aria-labelledby="tab-typosquat" tabindex="0">
       <h2 class="section-title">Registered Lookalike / Typosquat Domains</h2>
       <div id="typosquat-wrap"></div>
     </section>
 
-    <section class="pane" id="p-asn">
+    <section class="pane" id="p-asn" role="tabpanel" aria-labelledby="tab-asn" tabindex="0">
       <h2 class="section-title">Network Ownership (ASN) for Resolved IPs</h2>
       <div id="asn-wrap"></div>
     </section>
 
-    <section class="pane" id="p-jsfiles">
+    <section class="pane" id="p-jsfiles" role="tabpanel" aria-labelledby="tab-jsfiles" tabindex="0">
       <h2 class="section-title">Hardcoded Secret Patterns in Linked JS Files</h2>
       <p class="empty-note">Matches are redacted — verify manually before rotating any credential.</p>
       <div id="jsfiles-wrap"></div>
     </section>
 
-    <section class="pane" id="p-shodan">
+    <section class="pane" id="p-shodan" role="tabpanel" aria-labelledby="tab-shodan" tabindex="0">
       <h2 class="section-title">Shodan — Open Ports &amp; Service Banners</h2>
       <div id="shodan-wrap"></div>
     </section>
 
-    <section class="pane" id="p-portscan">
+    <section class="pane" id="p-portscan" role="tabpanel" aria-labelledby="tab-portscan" tabindex="0">
       <h2 class="section-title">Active TCP-connect Port / Service Scan</h2>
       <p class="empty-note" id="portscan-note" style="display:none;"></p>
       <div id="portscan-summary"></div>
@@ -306,22 +309,37 @@ let report = null;
 
 const el = (id) => document.getElementById(id);
 
+function activateTab(btn, moveFocus = false) {
+  document.querySelectorAll('nav.tabs button[role="tab"]').forEach(tab => {
+    const selected = tab === btn;
+    tab.classList.toggle('active', selected);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll('.pane[role="tabpanel"]').forEach(pane => {
+    pane.classList.toggle('active', pane.id === btn.dataset.pane);
+  });
+  if (moveFocus) btn.focus();
+}
+
 function showTabs() {
   el('empty-state').style.display = 'none';
   el('tabs').style.display = 'block';
   el('reload-bar').style.display = 'block';
-  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-  el('p-summary').classList.add('active');
-  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
-  document.querySelector('nav.tabs button[data-pane="p-summary"]').classList.add('active');
+  activateTab(el('tab-summary'));
 }
 
-document.querySelectorAll('nav.tabs button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-    el(btn.dataset.pane).classList.add('active');
+document.querySelectorAll('nav.tabs button[role="tab"]').forEach((btn, index, tabs) => {
+  btn.addEventListener('click', () => activateTab(btn));
+  btn.addEventListener('keydown', event => {
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    activateTab(tabs[next], true);
   });
 });
 
@@ -649,7 +667,8 @@ function loadFile(file) {
 
 const dropzone = el('dropzone');
 const fileInput = el('file-input');
-dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('click', (event) => { if (event.target === dropzone || event.target.id === 'dropzone-help') fileInput.click(); });
+dropzone.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); } });
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
 dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));

@@ -43,6 +43,7 @@ Before any lookup runs:
 | Network ownership | Whose ASN/network block are our resolved IPs actually sitting in? | `asn` | none |
 | JS secret exposure | Do our own linked JS files contain hardcoded keys/tokens? | `jsfiles` | none |
 | Exposed services | What ports/banners/CVEs show up on the domain's resolved IPs? | `shodan` (opt-in) | `SHODAN_API_KEY` |
+| Host intelligence | What host and service metadata is indexed for the target's public IPs? | `censys` (opt-in) | `CENSYS_API_ID`, `CENSYS_API_SECRET` |
 | **Active port scan** | Are any well-known services (SSH/RDP/DB/cache/admin) listening on a host we own? | `portscan` (opt-in, **active**) | none |
 | Human/manual | What can a search engine or LinkedIn's own search surface? | manual dorks (see §5) | none |
 

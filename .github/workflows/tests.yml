@@ -2,7 +2,7 @@ name: Offline tests
 
 on:
   push:
-    branches: ["main", "hardening/**", "security/**", "deploy/**"]
+    branches: ["main", "hardening/**", "security/**", "deploy/**", "chore/**", "feat/**"]
   pull_request:
   workflow_dispatch:
 
@@ -39,3 +39,10 @@ jobs:
         run: docker build --tag purple-team-osint:ci .
       - name: Run offline unit tests
         run: python -m unittest discover -s tests -v
+      - name: Report branch coverage (Python 3.13)
+        if: matrix.python-version == '3.13'
+        run: |
+          python -m pip install --disable-pip-version-check "coverage==7.6.12"
+          coverage run --branch -m unittest discover -s tests -v
+          coverage report --show-missing
+          coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"

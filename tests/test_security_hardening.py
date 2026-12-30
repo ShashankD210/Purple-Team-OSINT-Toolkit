@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -26,6 +27,20 @@ class TestPublicDestinationValidation(unittest.TestCase):
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 recon.validate_public_url(url)
+
+    @mock.patch("osint_recon.safe_public_urlopen")
+    def test_retry_logs_never_include_url_credentials(self, safe_open):
+        request_url = "https://analyst:super-secret@example.com/api"
+        safe_open.side_effect = urllib.error.HTTPError(
+            request_url, 401, "Unauthorized", {}, None
+        )
+        with self.assertLogs(recon.LOGGER, level="WARNING") as captured:
+            with self.assertRaises(urllib.error.HTTPError):
+                recon.http_get_json(request_url, retries=0)
+        output = "\\n".join(captured.output)
+        self.assertNotIn("super-secret", output)
+        self.assertNotIn("analyst:", output)
+        self.assertIn("example.com", output)
 
     def test_rejects_non_http_schemes_and_credentials(self):
         for url in ("file:///etc/passwd", "ftp://example.com/a", "https://user:pass@example.com/"):
@@ -169,6 +184,62 @@ if (safe.title.includes('<') || safe.nested[0].includes('<') ||
 """
         result = subprocess.run(["node", "-e", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestTargetNetworkEgressGuard(unittest.TestCase):
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_portscan_rejects_private_dns_before_connect(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.20.30.40", 443))]
+        self.assertEqual(recon._tcp_connect("private-target.example", 443, 1), (False, None))
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_tls_module_rejects_private_dns_before_connect(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("192.168.1.5", 443))]
+        result = recon.run_tls_module("private-target.example")
+        self.assertFalse(result["available"])
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_techstack_http_fetch_rejects_private_dns(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("127.0.0.1", 443))]
+        scheme, headers = recon.fetch_headers("private-target.example")
+        self.assertIsNone(scheme)
+        self.assertEqual(headers, {})
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_bucket_http_status_rejects_private_dns(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("169.254.169.254", 443))]
+        self.assertEqual(recon.http_status("https://metadata.example/"), (None, ""))
+        create_connection.assert_not_called()
+
+
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_redirect_to_hostname_with_private_dns_is_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.0.0.7", 80))]
+        handler = recon.PublicOnlyRedirectHandler()
+        with self.assertRaises(ValueError):
+            handler.redirect_request(None, None, 302, "Found", {},
+                                     "http://internal-redirect.example/admin")
+
+
+class TestDashboardAccessibility(unittest.TestCase):
+    def test_tabs_and_file_picker_expose_keyboard_accessible_semantics(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn('role="tablist"', source)
+        self.assertIn('role="tab"', source)
+        self.assertIn('aria-selected=', source)
+        self.assertIn('role="tabpanel"', source)
+        self.assertIn("event.key === 'ArrowRight'", source)
+        self.assertIn('aria-label="Choose or drop a JSON report file"', source)
+        self.assertIn("event.key === 'Enter' || event.key === ' '", source)
 
 
 if __name__ == "__main__":

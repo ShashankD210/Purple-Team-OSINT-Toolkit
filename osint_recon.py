@@ -97,6 +97,11 @@ WAYBACK_CDX_URL = (
 BGPVIEW_IP_URL = "https://api.bgpview.io/ip/{ip}"
 CENSYS_HOST_URL = "https://api.platform.censys.io/v2/hosts/{ip}"
 LOGGER = logging.getLogger("purple_team_osint")
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8") as _version_file:
+        __version__ = _version_file.read().strip()
+except OSError:
+    __version__ = "0.2.0"
 
 SECRET_PATTERNS = {
     "aws_access_key_id": re.compile(r"AKIA[0-9A-Z]{16}"),
@@ -193,55 +198,155 @@ HTTP_PORTS = {80, 81, 443, 1080, 2082, 2083, 2086, 2087, 2095, 2096, 3000,
 
 
 def normalize_target(raw):
-    """Accept a domain, a URL (scheme://host[:port][/path]), or an IP literal.
+    """Validate and normalize a domain, HTTP(S) URL, or IP literal.
 
-    Returns (kind, target, original) where kind is "domain" or "ip" and
-    target is the value downstream code should treat as the host.
+    URL paths are accepted for convenience, but downstream modules receive
+    only the validated host. Bare host:port and bracketed IPv6 are supported.
     """
-    if raw is None:
-        raise ValueError("target is required")
-    s = raw.strip()
-    if not s:
+    if not isinstance(raw, str):
+        raise ValueError("target must be a string")
+    if any(ord(char) < 32 or ord(char) == 127 for char in raw):
+        raise ValueError("target contains control characters")
+    value = raw.strip()
+    if not value:
         raise ValueError("target is empty")
-    # URL form?
-    if "://" in s:
-        parsed = urllib.parse.urlparse(s)
-        host = parsed.hostname  # strips brackets from IPv6, lowercases
+    if any(char.isspace() for char in value) or "\\" in value:
+        raise ValueError("target contains unsupported whitespace or URL characters")
+    if "://" not in value and any(char in value for char in ("@", "?", "#")):
+        raise ValueError("bare targets must not contain URL credentials, queries, or fragments")
+
+    port = None
+    if "://" in value:
+        try:
+            parsed = urllib.parse.urlsplit(value)
+            if parsed.scheme.lower() not in ("http", "https"):
+                raise ValueError("only HTTP(S) target URLs are allowed")
+            if parsed.username is not None or parsed.password is not None:
+                raise ValueError("target URLs must not contain credentials")
+            host = parsed.hostname
+            port = parsed.port  # validates numeric range and malformed ports
+        except ValueError as exc:
+            raise ValueError("invalid target URL or port") from exc
         if not host:
-            raise ValueError(f"could not extract host from URL: {raw}")
-    elif s.startswith("["):
-        # bare bracketed IPv6: "[::1]:8080" -> "::1"
-        end = s.find("]")
-        if end == -1:
-            raise ValueError(f"unbalanced bracket in target: {raw}")
-        host = s[1:end]
+            raise ValueError("target URL must contain a hostname")
     else:
-        # Strip trailing path if user wrote "host/path"; keep any ":port"
-        # suffix intact so IPv6 and "host:port" both survive.
-        host = s.split("/", 1)[0]
-        # Strip a trailing :port only when there's exactly one ":" and the
-        # tail is all digits — this matches "example.com:8443" while leaving
-        # IPv6 literals ("::1", "fe80::1") untouched.
-        if ":" in host and not host.startswith("["):
-            head, _, tail = host.rpartition(":")
-            if head.count(":") == 0 and tail.isdigit():
-                host = head
-    host = host.strip("[]").lower()
+        candidate = value.split("/", 1)[0]
+        if candidate.startswith("["):
+            closing = candidate.find("]")
+            if closing < 0:
+                raise ValueError("unbalanced IPv6 brackets in target")
+            host = candidate[1:closing]
+            suffix = candidate[closing + 1:]
+            if suffix:
+                if not suffix.startswith(":") or not suffix[1:].isdigit():
+                    raise ValueError("invalid port suffix after bracketed IPv6 target")
+                port = int(suffix[1:])
+        else:
+            host = candidate
+            # A single colon followed by digits is a host:port suffix.
+            if host.count(":") == 1:
+                possible_host, possible_port = host.rsplit(":", 1)
+                if possible_port.isdigit():
+                    host, port = possible_host, int(possible_port)
+
+    if port is not None and not 1 <= port <= 65535:
+        raise ValueError("target port must be between 1 and 65535")
+    host = host.rstrip(".").lower()
     if not host:
-        raise ValueError(f"could not extract host from target: {raw}")
-    # IPv4 literal
+        raise ValueError("target hostname is empty")
+
     try:
-        socket.inet_aton(host)
-        return "ip", host, raw
-    except OSError:
+        address = ipaddress.ip_address(host)
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+            raise ValueError("scoped IPv6 target literals are not supported")
+        return "ip", address.compressed, raw
+    except ValueError:
         pass
-    # IPv6 literal
+
     try:
-        socket.inet_pton(socket.AF_INET6, host)
-        return "ip", host, raw
-    except OSError:
-        pass
-    return "domain", host, raw
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("target hostname is not valid IDNA") from exc
+    if len(ascii_host) > 253:
+        raise ValueError("target hostname exceeds 253 characters")
+    labels = ascii_host.split(".")
+    if len(labels) < 2 or any(
+        not label or len(label) > 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    ):
+        raise ValueError("target must be a valid fully-qualified domain name")
+    if labels[-1].isdigit():
+        raise ValueError("target domain must have a non-numeric top-level label")
+    return "domain", ascii_host, raw
+
+def validate_email_addresses(emails):
+    """Validate analyst-supplied email targets before any external API calls."""
+    if not isinstance(emails, (list, tuple)):
+        raise ValueError("emails must be supplied as a list")
+    for email in emails:
+        if not isinstance(email, str) or len(email) > 254 or not EMAIL_RE.fullmatch(email):
+            raise ValueError("one or more email targets are invalid")
+    return list(emails)
+
+
+
+def validate_tcp_port(port):
+    """Validate one TCP port number."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("TCP port must be an integer between 1 and 65535")
+    return port
+
+def parse_port_list(raw):
+    """Parse and validate a comma-separated TCP port list."""
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("ports must be a comma-separated string")
+    parts = [part.strip() for part in raw.split(",")]
+    if not parts or any(not part.isdigit() for part in parts):
+        raise ValueError("ports must contain comma-separated integers")
+    ports = [int(part) for part in parts]
+    if any(port < 1 or port > 65535 for port in ports):
+        raise ValueError("ports must be between 1 and 65535")
+    if len(ports) != len(set(ports)):
+        raise ValueError("ports must not contain duplicates")
+    return ports
+
+
+def validate_portscan_options(args):
+    ports = parse_port_list(args.ports) if isinstance(args.ports, str) or args.ports is None else args.ports
+    if ports is not None and (not ports or any(not isinstance(p, int) or p < 1 or p > 65535 for p in ports)):
+        raise ValueError("ports must be integers between 1 and 65535")
+    if not 1 <= args.concurrency <= 256:
+        raise ValueError("portscan concurrency must be between 1 and 256")
+    if not 0.1 <= args.timeout <= 30:
+        raise ValueError("portscan timeout must be between 0.1 and 30 seconds")
+    return ports
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Emit one machine-readable JSON object per log record."""
+    def format(self, record):
+        return json.dumps({
+            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }, ensure_ascii=False)
+
+
+def configure_logging():
+    level_name = os.environ.get("LOG_LEVEL", "WARNING").upper()
+    level = getattr(logging, level_name, None)
+    if not isinstance(level, int):
+        raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
+    handler = logging.StreamHandler()
+    if os.environ.get("LOG_FORMAT", "text").lower() == "json":
+        handler.setFormatter(JsonLogFormatter())
+    else:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.basicConfig(level=level, handlers=[handler], force=True)
 
 
 def now_iso():
@@ -262,22 +367,33 @@ def require_authorization(args):
         )
 
 
-def http_get_json(url, headers=None):
+def http_get_json(url, headers=None, retries=2, backoff=0.5):
+    """GET JSON with bounded retries for transient transport and API failures."""
     req = urllib.request.Request(url, headers=headers or {"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace"))
-    except urllib.error.HTTPError as exc:
-        host = urllib.parse.urlsplit(url).netloc
-        if exc.code == 429:
-            LOGGER.warning("API rate limit reached: host=%s retry_after=%s", host, exc.headers.get("Retry-After", "unknown"))
-        else:
-            LOGGER.warning("API request failed: host=%s status=%s", host, exc.code)
-        raise
-    except urllib.error.URLError as exc:
-        LOGGER.warning("API request failed: host=%s reason=%s", urllib.parse.urlsplit(url).netloc, exc.reason)
-        raise
-
+    # Never log netloc: URL userinfo may contain API credentials or passwords.
+    parsed_url = urllib.parse.urlsplit(url)
+    host = parsed_url.hostname or "<invalid-host>"
+    for attempt in range(retries + 1):
+        try:
+            with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code == 429 or exc.code in (500, 502, 503, 504)
+            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            LOGGER.warning("API request failed host=%s status=%s attempt=%s", host, exc.code, attempt + 1)
+            if not retryable or attempt >= retries:
+                raise
+            try:
+                delay = min(float(retry_after), 10.0) if retry_after else min(backoff * (2 ** attempt), 4.0)
+            except (TypeError, ValueError):
+                delay = min(backoff * (2 ** attempt), 4.0)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            LOGGER.warning("API transport failure host=%s attempt=%s error_type=%s", host, attempt + 1, type(exc).__name__)
+            if attempt >= retries:
+                raise
+            delay = min(backoff * (2 ** attempt), 4.0)
+        time.sleep(max(0.0, delay))
+    raise RuntimeError("unreachable retry state")
 
 def validate_public_url(url):
     """Reject non-HTTP(S), credential-bearing, and non-public URL destinations."""
@@ -595,7 +711,7 @@ def fetch_headers(domain):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
             ctx = ssl.create_default_context() if scheme == "https" else None
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as resp:
+            with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as resp:
                 return scheme, dict(resp.getheaders())
         except Exception:  # noqa: BLE001
             continue
@@ -632,7 +748,7 @@ def run_tls_module(domain, port=443):
     print(f"[tls] Inspecting TLS certificate for {domain}:{port} ...")
     ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((domain, port), timeout=REQUEST_TIMEOUT) as sock:
+        with _connect_public_socket(domain, port, REQUEST_TIMEOUT) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as ssock:
                 cert = ssock.getpeercert()
                 cipher = ssock.cipher()
@@ -694,7 +810,7 @@ def candidate_bucket_names(domain, org_name=None):
 def http_status(url):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with safe_public_urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
             body = resp.read(4096).decode("utf-8", errors="replace")
             return resp.status, body
     except urllib.error.HTTPError as e:
@@ -1035,11 +1151,11 @@ def _tcp_connect(host, port, timeout):
     Server / status-line. For everything else, attempts a short recv to
     capture any server-initiated banner. No payload beyond that.
     """
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
     try:
-        sock.connect((host, port))
-    except (socket.timeout, OSError):
+        # Resolve once, reject private/mixed DNS answers, and connect to the
+        # validated numeric address to prevent DNS rebinding at connect time.
+        sock = _connect_public_socket(host, port, timeout)
+    except (socket.timeout, OSError, ValueError):
         return False, None
     banner = None
     try:
@@ -1389,6 +1505,7 @@ def cmd_breach(args):
     require_authorization(args)
     if not args.emails:
         sys.exit("Provide at least one address with --emails")
+    validate_email_addresses(args.emails)
     _, _, original = normalize_target(args.domain)
     report = {
         "target": original,
@@ -1413,11 +1530,12 @@ def cmd_techstack(args):
 def cmd_tls(args):
     require_authorization(args)
     kind, host, original = normalize_target(args.domain)
+    tls_port = validate_tcp_port(args.port)
     report = {
         "target": original,
         "target_kind": kind,
         "generated_at": now_iso(),
-        "tls": run_tls_module(host, args.port),
+        "tls": run_tls_module(host, tls_port),
     }
     _emit(report, args)
 
@@ -1532,9 +1650,7 @@ def cmd_portscan(args):
             f"'{original}' is a domain name; the 'portscan' module requires an IP literal. "
             "Provide an IPv4/IPv6 address, or use `full` against an IP to auto-resolve."
         )
-    ports = args.ports
-    if isinstance(ports, str):
-        ports = [int(p) for p in ports.split(",") if p.strip()]
+    ports = validate_portscan_options(args)
     report = {
         "target": original,
         "target_kind": kind,
@@ -1550,6 +1666,8 @@ def cmd_portscan(args):
 def cmd_full(args):
     require_authorization(args)
     kind, host, original = normalize_target(args.domain)
+    validate_email_addresses(args.emails or [])
+    ports = validate_portscan_options(args) if args.with_portscan else None
     report = {
         "target": original,
         "target_kind": kind,
@@ -1587,9 +1705,6 @@ def cmd_full(args):
         report["censys"] = run_censys_module(ips)
 
     if args.with_portscan:
-        ports = args.ports
-        if isinstance(ports, str):
-            ports = [int(p) for p in ports.split(",") if p.strip()]
         report["portscan"] = run_portscan_module(
             host, ports=ports, concurrency=args.concurrency, timeout=args.timeout
         )
@@ -1667,6 +1782,7 @@ def write_dashboard_copy(html_path, json_path):
 
 def build_parser():
     p = argparse.ArgumentParser(description="Purple Team OSINT Recon Tool")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument(
         "--authorized",
         action="store_true",
@@ -1781,6 +1897,5 @@ def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "WARNING").upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    configure_logging()
     main()
