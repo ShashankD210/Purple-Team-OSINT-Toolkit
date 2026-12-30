@@ -24,7 +24,7 @@ The toolkit is designed to be:
 
 | File | Purpose |
 |---|---|
-| `osint_recon.py` | CLI — 12 recon modules + the `full` orchestrator |
+| `osint_recon.py` | CLI — 14 recon modules + the `full` orchestrator |
 | `dashboard.html` | Visual viewer — drop any report JSON onto it, or open the standalone HTML the tool emits via `--html` |
 | `PURPLE_TEAM_OSINT_PLAYBOOK.md` | Methodology, authorization checklist, red→blue mapping, active vs. passive lanes |
 | `requirements.txt` | The one optional dependency (`dnspython`) |
@@ -33,7 +33,10 @@ The toolkit is designed to be:
 ## Install
 
 ```bash
-pip install -r requirements.txt --break-system-packages   # or use a venv
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
 The tool runs without `dnspython` too — it just falls back to basic
@@ -265,6 +268,8 @@ python3 -m unittest discover -s tests -v
 
 ## Security engineering and maintenance
 
+Check the installed CLI version with `python3 osint_recon.py --version`. For machine-readable operational logs, set `LOG_FORMAT=json`; use `LOG_LEVEL=INFO` to enable informational messages.
+
 - **Target validation:** CLI targets must be valid fully-qualified domains, IP literals, or HTTP(S) URLs. Credentials, unsupported schemes, malformed ports, control characters, and malformed host labels are rejected before modules run. Email and TCP port inputs are validated as well.
 - **SSRF defenses:** outbound HTTP(S) destinations are restricted to public IP addresses, DNS answers are pinned at connect time, and redirects are validated before following.
 - **API resilience:** transient HTTP 429/5xx and transport failures use bounded exponential backoff; non-transient HTTP errors fail immediately. The numeric `Retry-After` header is honored up to a 10-second cap.
@@ -302,5 +307,7 @@ To publish a release, update `VERSION`, commit the change, create and push a mat
 | `HIBP_API_KEY` | `breach` | Module runs but the report contains `{"note": "Set HIBP_API_KEY ..."}` and no results |
 | `GITHUB_TOKEN` | `repos` | Module runs but GitHub's unauthenticated rate limit (~10 req/min) is severely restrictive |
 | `SHODAN_API_KEY` | `shodan` / `--with-shodan` | Module runs but the report contains `{"note": "Set SHODAN_API_KEY ..."}` |
+
+| `CENSYS_API_ID`, `CENSYS_API_SECRET` | `censys` / `--with-censys` | Module reports that credentials are required and skips the lookup |
 
 No other credentials are required.
