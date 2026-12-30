@@ -290,6 +290,13 @@ def validate_email_addresses(emails):
     return list(emails)
 
 
+
+def validate_tcp_port(port):
+    """Validate one TCP port number."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("TCP port must be an integer between 1 and 65535")
+    return port
+
 def parse_port_list(raw):
     """Parse and validate a comma-separated TCP port list."""
     if raw is None or raw == "":
@@ -1521,11 +1528,12 @@ def cmd_techstack(args):
 def cmd_tls(args):
     require_authorization(args)
     kind, host, original = normalize_target(args.domain)
+    tls_port = validate_tcp_port(args.port)
     report = {
         "target": original,
         "target_kind": kind,
         "generated_at": now_iso(),
-        "tls": run_tls_module(host, args.port),
+        "tls": run_tls_module(host, tls_port),
     }
     _emit(report, args)
 
