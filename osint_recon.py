@@ -206,8 +206,10 @@ def normalize_target(raw):
     value = raw.strip()
     if not value:
         raise ValueError("target is empty")
-    if any(char.isspace() for char in value) or any(char in value for char in ("\\", "@", "?", "#")):
+    if any(char.isspace() for char in value) or "\\" in value:
         raise ValueError("target contains unsupported whitespace or URL characters")
+    if "://" not in value and any(char in value for char in ("@", "?", "#")):
+        raise ValueError("bare targets must not contain URL credentials, queries, or fragments")
 
     port = None
     if "://" in value:
