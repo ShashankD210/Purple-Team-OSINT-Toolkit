@@ -96,5 +96,17 @@ class TestHttpRetryPolicy(unittest.TestCase):
         sleep.assert_not_called()
 
 
+class TestStructuredLogging(unittest.TestCase):
+    def test_json_log_formatter_emits_machine_readable_fields(self):
+        import json
+        import logging
+        record = logging.LogRecord("purple_team_osint", logging.WARNING, __file__,
+                                   12, "request failed host=%s", ("api.example.test",), None)
+        payload = json.loads(recon.JsonLogFormatter().format(record))
+        self.assertEqual(payload["level"], "WARNING")
+        self.assertEqual(payload["logger"], "purple_team_osint")
+        self.assertIn("api.example.test", payload["message"])
+
+
 if __name__ == "__main__":
     unittest.main()
