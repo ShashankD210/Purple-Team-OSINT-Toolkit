@@ -201,10 +201,10 @@ def normalize_target(raw):
     """
     if not isinstance(raw, str):
         raise ValueError("target must be a string")
+    if any(ord(char) < 32 or ord(char) == 127 for char in raw):
+        raise ValueError("target contains control characters")
     value = raw.strip()
     if not value:
-        raise ValueError("target is empty")
-    if any(ord(char) < 32 or ord(char) == 127 for char in value):
         raise ValueError("target contains control characters")
     if any(char.isspace() for char in value) or any(char in value for char in ("\\", "@", "?", "#")):
         raise ValueError("target contains unsupported whitespace or URL characters")
@@ -251,6 +251,8 @@ def normalize_target(raw):
 
     try:
         address = ipaddress.ip_address(host)
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+            raise ValueError("scoped IPv6 target literals are not supported")
         return "ip", address.compressed, raw
     except ValueError:
         pass
