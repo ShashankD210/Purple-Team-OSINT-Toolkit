@@ -27,6 +27,7 @@ The toolkit is designed to be:
 | `osint_recon.py` | CLI — 14 recon modules + the `full` orchestrator |
 | `dashboard.html` | Visual viewer — drop any report JSON onto it, or open the standalone HTML the tool emits via `--html` |
 | `PURPLE_TEAM_OSINT_PLAYBOOK.md` | Methodology, authorization checklist, red→blue mapping, active vs. passive lanes |
+| `CHANGELOG.md` | Versioned release history |
 | `requirements.txt` | The one optional dependency (`dnspython`) |
 | `tests/test_offline.py` | 41 unit tests for parsing, normalization, and risk-scoring logic — no network needed |
 
