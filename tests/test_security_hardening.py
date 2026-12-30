@@ -204,5 +204,28 @@ class TestTargetNetworkEgressGuard(unittest.TestCase):
         create_connection.assert_not_called()
 
 
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_redirect_to_hostname_with_private_dns_is_rejected(self, getaddrinfo):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.0.0.7", 80))]
+        handler = recon.PublicOnlyRedirectHandler()
+        with self.assertRaises(ValueError):
+            handler.redirect_request(None, None, 302, "Found", {},
+                                     "http://internal-redirect.example/admin")
+
+
+class TestDashboardAccessibility(unittest.TestCase):
+    def test_tabs_and_file_picker_expose_keyboard_accessible_semantics(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn('role="tablist"', source)
+        self.assertIn('role="tab"', source)
+        self.assertIn('aria-selected=', source)
+        self.assertIn('role="tabpanel"', source)
+        self.assertIn("event.key === 'ArrowRight'", source)
+        self.assertIn('aria-label="Choose or drop a JSON report file"', source)
+        self.assertIn("event.key === 'Enter' || event.key === ' '", source)
+
+
 if __name__ == "__main__":
     unittest.main()
