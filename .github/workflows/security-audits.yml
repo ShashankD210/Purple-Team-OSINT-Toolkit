@@ -2,7 +2,7 @@ name: Security audits
 
 on:
   push:
-    branches: ["main", "security/**", "deploy/**"]
+    branches: ["main", "security/**", "deploy/**", "chore/**", "feat/**"]
   pull_request:
   schedule:
     - cron: "41 5 * * 1"
