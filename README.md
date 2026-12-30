@@ -251,7 +251,7 @@ The dashboard has 12 tabs:
 python3 -m unittest discover -s tests -v
 ```
 
-71 tests. None touch the network. They cover:
+72 tests. None touch the network. They cover:
 
 - bucket-name and typosquat generation
 - secret-pattern detection and redaction
