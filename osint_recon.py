@@ -97,7 +97,11 @@ WAYBACK_CDX_URL = (
 BGPVIEW_IP_URL = "https://api.bgpview.io/ip/{ip}"
 CENSYS_HOST_URL = "https://api.platform.censys.io/v2/hosts/{ip}"
 LOGGER = logging.getLogger("purple_team_osint")
-__version__ = "0.2.0"
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8") as _version_file:
+        __version__ = _version_file.read().strip()
+except OSError:
+    __version__ = "0.2.0"
 
 SECRET_PATTERNS = {
     "aws_access_key_id": re.compile(r"AKIA[0-9A-Z]{16}"),
