@@ -251,7 +251,7 @@ The dashboard has 12 tabs:
 python3 -m unittest discover -s tests -v
 ```
 
-41 tests. None touch the network. They cover:
+51 tests. None touch the network. They cover:
 
 - bucket-name and typosquat generation
 - secret-pattern detection and redaction
@@ -260,6 +260,25 @@ python3 -m unittest discover -s tests -v
 - target normalization (domain / URL / IPv4 / IPv6)
 - portscan metadata (curated port list, service hints, risky subset)
 - HTML output embedding
+
+## Security engineering and maintenance
+
+- **Target validation:** CLI targets must be valid fully-qualified domains, IP literals, or HTTP(S) URLs. Credentials, unsupported schemes, malformed ports, control characters, and malformed host labels are rejected before modules run. Email and TCP port inputs are validated as well.
+- **SSRF defenses:** outbound HTTP(S) destinations are restricted to public IP addresses, DNS answers are pinned at connect time, and redirects are validated before following.
+- **API resilience:** transient HTTP 429/5xx and transport failures use bounded exponential backoff; non-transient HTTP errors fail immediately. The numeric `Retry-After` header is honored up to a 10-second cap.
+- **Structured logs:** set `LOG_FORMAT=json` for JSON Lines logs and `LOG_LEVEL=INFO` (or DEBUG/WARNING/ERROR/CRITICAL) to control verbosity. Logs avoid including request bodies or credentials.
+- **Automated checks:** GitHub Actions runs offline tests, branch coverage reporting, dependency auditing with `pip-audit`, and full-history secret scanning with Gitleaks. Dependabot checks Python and GitHub Actions dependencies weekly.
+- **Release process:** the `VERSION` file is the canonical version. The CLI exposes `--version`; publishing a matching `vVERSION` tag creates a GitHub release with generated notes.
+
+To report coverage locally, install `coverage` and run:
+
+```bash
+python -m pip install coverage
+coverage run --branch -m unittest discover -s tests -v
+coverage report --show-missing
+```
+
+To publish a release, update `VERSION`, commit the change, create and push a matching tag (for example `v0.2.0`), and let the Release workflow publish the GitHub release.
 
 ## What this tool deliberately does not do
 
