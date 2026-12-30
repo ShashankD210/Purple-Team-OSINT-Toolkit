@@ -97,6 +97,7 @@ WAYBACK_CDX_URL = (
 BGPVIEW_IP_URL = "https://api.bgpview.io/ip/{ip}"
 CENSYS_HOST_URL = "https://api.platform.censys.io/v2/hosts/{ip}"
 LOGGER = logging.getLogger("purple_team_osint")
+__version__ = "0.2.0"
 
 SECRET_PATTERNS = {
     "aws_access_key_id": re.compile(r"AKIA[0-9A-Z]{16}"),
@@ -270,6 +271,68 @@ def normalize_target(raw):
     if labels[-1].isdigit():
         raise ValueError("target domain must have a non-numeric top-level label")
     return "domain", ascii_host, raw
+
+def validate_email_addresses(emails):
+    """Validate analyst-supplied email targets before any external API calls."""
+    if not isinstance(emails, (list, tuple)):
+        raise ValueError("emails must be supplied as a list")
+    for email in emails:
+        if not isinstance(email, str) or len(email) > 254 or not EMAIL_RE.fullmatch(email):
+            raise ValueError("one or more email targets are invalid")
+    return list(emails)
+
+
+def parse_port_list(raw):
+    """Parse and validate a comma-separated TCP port list."""
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("ports must be a comma-separated string")
+    parts = [part.strip() for part in raw.split(",")]
+    if not parts or any(not part.isdigit() for part in parts):
+        raise ValueError("ports must contain comma-separated integers")
+    ports = [int(part) for part in parts]
+    if any(port < 1 or port > 65535 for port in ports):
+        raise ValueError("ports must be between 1 and 65535")
+    if len(ports) != len(set(ports)):
+        raise ValueError("ports must not contain duplicates")
+    return ports
+
+
+def validate_portscan_options(args):
+    ports = parse_port_list(args.ports) if isinstance(args.ports, str) or args.ports is None else args.ports
+    if ports is not None and (not ports or any(not isinstance(p, int) or p < 1 or p > 65535 for p in ports)):
+        raise ValueError("ports must be integers between 1 and 65535")
+    if not 1 <= args.concurrency <= 256:
+        raise ValueError("portscan concurrency must be between 1 and 256")
+    if not 0.1 <= args.timeout <= 30:
+        raise ValueError("portscan timeout must be between 0.1 and 30 seconds")
+    return ports
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Emit one machine-readable JSON object per log record."""
+    def format(self, record):
+        return json.dumps({
+            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }, ensure_ascii=False)
+
+
+def configure_logging():
+    level_name = os.environ.get("LOG_LEVEL", "WARNING").upper()
+    level = getattr(logging, level_name, None)
+    if not isinstance(level, int):
+        raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
+    handler = logging.StreamHandler()
+    if os.environ.get("LOG_FORMAT", "text").lower() == "json":
+        handler.setFormatter(JsonLogFormatter())
+    else:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.basicConfig(level=level, handlers=[handler], force=True)
+
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
@@ -1425,6 +1488,7 @@ def cmd_breach(args):
     require_authorization(args)
     if not args.emails:
         sys.exit("Provide at least one address with --emails")
+    validate_email_addresses(args.emails)
     _, _, original = normalize_target(args.domain)
     report = {
         "target": original,
@@ -1568,9 +1632,7 @@ def cmd_portscan(args):
             f"'{original}' is a domain name; the 'portscan' module requires an IP literal. "
             "Provide an IPv4/IPv6 address, or use `full` against an IP to auto-resolve."
         )
-    ports = args.ports
-    if isinstance(ports, str):
-        ports = [int(p) for p in ports.split(",") if p.strip()]
+    ports = validate_portscan_options(args)
     report = {
         "target": original,
         "target_kind": kind,
@@ -1586,6 +1648,8 @@ def cmd_portscan(args):
 def cmd_full(args):
     require_authorization(args)
     kind, host, original = normalize_target(args.domain)
+    validate_email_addresses(args.emails or [])
+    ports = validate_portscan_options(args) if args.with_portscan else None
     report = {
         "target": original,
         "target_kind": kind,
@@ -1623,9 +1687,6 @@ def cmd_full(args):
         report["censys"] = run_censys_module(ips)
 
     if args.with_portscan:
-        ports = args.ports
-        if isinstance(ports, str):
-            ports = [int(p) for p in ports.split(",") if p.strip()]
         report["portscan"] = run_portscan_module(
             host, ports=ports, concurrency=args.concurrency, timeout=args.timeout
         )
@@ -1703,6 +1764,7 @@ def write_dashboard_copy(html_path, json_path):
 
 def build_parser():
     p = argparse.ArgumentParser(description="Purple Team OSINT Recon Tool")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument(
         "--authorized",
         action="store_true",
@@ -1817,6 +1879,5 @@ def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "WARNING").upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    configure_logging()
     main()
