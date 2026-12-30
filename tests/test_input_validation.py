@@ -108,5 +108,15 @@ class TestStructuredLogging(unittest.TestCase):
         self.assertIn("api.example.test", payload["message"])
 
 
+    def test_cli_version_uses_canonical_version_file(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            recon.build_parser().parse_args(["--version"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn(recon.__version__, output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
