@@ -251,13 +251,15 @@ The dashboard has 12 tabs:
 python3 -m unittest discover -s tests -v
 ```
 
-69 tests. None touch the network. They cover:
+71 tests. None touch the network. They cover:
 
 - bucket-name and typosquat generation
 - secret-pattern detection and redaction
 - SPF parsing
 - risk-summary scoring (including the new portscan contribution)
-- target normalization (domain / URL / IPv4 / IPv6)
+- strict target, email and port validation
+- SSRF/DNS-rebinding and redirect regression coverage
+- API retry/backoff and structured logging
 - portscan metadata (curated port list, service hints, risky subset)
 - HTML output embedding
 
