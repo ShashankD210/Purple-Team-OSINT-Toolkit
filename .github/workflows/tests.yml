@@ -45,3 +45,4 @@ jobs:
           python -m pip install --disable-pip-version-check "coverage==7.6.12"
           coverage run --branch -m unittest discover -s tests -v
           coverage report --show-missing
+          coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
