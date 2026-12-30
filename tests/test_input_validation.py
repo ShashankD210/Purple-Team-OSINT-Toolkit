@@ -118,5 +118,12 @@ class TestStructuredLogging(unittest.TestCase):
         self.assertIn(recon.__version__, output.getvalue())
 
 
+    def test_tls_port_range(self):
+        self.assertEqual(recon.validate_tcp_port(443), 443)
+        for port in (0, 65536, -1, "443", True):
+            with self.subTest(port=port), self.assertRaises(ValueError):
+                recon.validate_tcp_port(port)
+
+
 if __name__ == "__main__":
     unittest.main()
