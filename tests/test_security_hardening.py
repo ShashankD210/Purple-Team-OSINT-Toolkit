@@ -27,6 +27,20 @@ class TestPublicDestinationValidation(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 recon.validate_public_url(url)
 
+    @mock.patch("osint_recon.safe_public_urlopen")
+    def test_retry_logs_never_include_url_credentials(self, safe_open):
+        request_url = "https://analyst:super-secret@example.com/api"
+        safe_open.side_effect = urllib.error.HTTPError(
+            request_url, 401, "Unauthorized", {}, None
+        )
+        with self.assertLogs(recon.LOGGER, level="WARNING") as captured:
+            with self.assertRaises(urllib.error.HTTPError):
+                recon.http_get_json(request_url, retries=0)
+        output = "\\n".join(captured.output)
+        self.assertNotIn("super-secret", output)
+        self.assertNotIn("analyst:", output)
+        self.assertIn("example.com", output)
+
     def test_rejects_non_http_schemes_and_credentials(self):
         for url in ("file:///etc/passwd", "ftp://example.com/a", "https://user:pass@example.com/"):
             with self.subTest(url=url), self.assertRaises(ValueError):
