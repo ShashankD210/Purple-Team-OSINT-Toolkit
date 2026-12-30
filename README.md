@@ -1,7 +1,7 @@
 # Purple Team OSINT Toolkit
 
 A recon toolkit for **authorized** purple team exercises and attack-surface
-management. Twelve recon modules, a consolidated scored report, a visual
+management. Fourteen recon modules, a consolidated scored report, a visual
 dashboard, and a methodology playbook.
 
 > **Read first:** [`PURPLE_TEAM_OSINT_PLAYBOOK.md`](PURPLE_TEAM_OSINT_PLAYBOOK.md)
