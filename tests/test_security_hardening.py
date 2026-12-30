@@ -171,5 +171,38 @@ if (safe.title.includes('<') || safe.nested[0].includes('<') ||
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class TestTargetNetworkEgressGuard(unittest.TestCase):
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_portscan_rejects_private_dns_before_connect(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.20.30.40", 443))]
+        self.assertEqual(recon._tcp_connect("private-target.example", 443, 1), (False, None))
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_tls_module_rejects_private_dns_before_connect(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("192.168.1.5", 443))]
+        result = recon.run_tls_module("private-target.example")
+        self.assertFalse(result["available"])
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_techstack_http_fetch_rejects_private_dns(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("127.0.0.1", 443))]
+        scheme, headers = recon.fetch_headers("private-target.example")
+        self.assertIsNone(scheme)
+        self.assertEqual(headers, {})
+        create_connection.assert_not_called()
+
+    @mock.patch("osint_recon.socket.create_connection")
+    @mock.patch("osint_recon.socket.getaddrinfo")
+    def test_bucket_http_status_rejects_private_dns(self, getaddrinfo, create_connection):
+        getaddrinfo.return_value = [(2, 1, 6, "", ("169.254.169.254", 443))]
+        self.assertEqual(recon.http_status("https://metadata.example/"), (None, ""))
+        create_connection.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
